@@ -46,10 +46,31 @@ expect_no() {
 }
 
 @test "confirm rejects a pre-set no without waiting" {
+  # A sleep stub first in PATH records each call, so the check doesn't
+  # depend on how fast the runner is.
+  stub_dir=$(mktemp -d)
+  printf '#!/bin/sh\necho "$@" >> "%s/calls"\n' "$stub_dir" > "$stub_dir/sleep"
+  chmod +x "$stub_dir/sleep"
+  export PATH="$stub_dir:$PATH"
   export AHOY_CONFIRM_RESPONSE=n
-  start=$(date +%s)
   for_each_config expect_no
-  [ $(( $(date +%s) - start )) -lt 3 ]
+  [ ! -e "$stub_dir/calls" ] || { echo "sleep was called: $(cat "$stub_dir/calls")"; return 1; }
+  rm -rf "$stub_dir"
+}
+
+@test "confirm waits after a pre-set yes unless told not to" {
+  stub_dir=$(mktemp -d)
+  printf '#!/bin/sh\necho "$@" >> "%s/calls"\n' "$stub_dir" > "$stub_dir/sleep"
+  chmod +x "$stub_dir/sleep"
+  export PATH="$stub_dir:$PATH"
+  export AHOY_CONFIRM_RESPONSE=y
+  for_each_config expect_yes
+  [ "$(grep -c . "$stub_dir/calls")" -eq 3 ]
+  rm "$stub_dir/calls"
+  export AHOY_CONFIRM_WAIT_SKIP=1
+  for_each_config expect_yes
+  [ ! -e "$stub_dir/calls" ]
+  rm -rf "$stub_dir"
 }
 
 @test "confirm reads a typed answer when none is pre-set" {
