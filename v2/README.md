@@ -67,9 +67,9 @@ ahoy shell     # Open a shell in your container
 ## Features
 
 - Non-invasive - Use your existing workflow! It can wrap commands and scripts you are already using.
-- Consistent - Commands always run relative to the `.ahoy.yml` file, but can be called from any subfolder.
+- Consistent - Commands always run relative to the `.ahoy.yml` file, but can be called from any subdirectory.
 - Visual - See a list of all your commands in one place, along with helpful descriptions.
-- Flexible - Commands are specific to a single folder tree, so each repo/workspace can have its own commands.
+- Flexible - Commands are specific to a single directory tree, so each repo/workspace can have its own commands.
 - Command templates - Use regular `bash` syntax like `"$@"` for all arguments, or `$1` for the first argument.
 - Fully interactive - Your shells (like MySQL) and prompts still work.
 - Import multiple config files using the "imports" field.
