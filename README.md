@@ -50,7 +50,7 @@ brew install ahoy
 os=$(uname -s | tr '[:upper:]' '[:lower:]') && architecture=$(case $(uname -m) in (x86_64 | amd64) echo "amd64" ;; (aarch64 | arm64 | armv8*) echo "arm64" ;; (armv7*) echo "armv7" ;; (armv6*) echo "armv6" ;; esac) && { [ -n "$architecture" ] || { echo "Unsupported architecture: $(uname -m)" >&2; false; }; } && sudo wget -q https://github.com/ahoy-cli/ahoy/releases/latest/download/ahoy-bin-$os-$architecture -O /usr/local/bin/ahoy && sudo chown $USER /usr/local/bin/ahoy && chmod +x /usr/local/bin/ahoy
 ```
 
-**Windows** - native builds are published as `ahoy-bin-windows-amd64.exe` and `ahoy-bin-windows-arm64.exe` on the [latest release](https://github.com/ahoy-cli/ahoy/releases) page (also available as `ahoy-windows-amd64.zip` / `ahoy-windows-arm64.zip`). Download the one for your architecture, rename it `ahoy.exe`, and put it in a directory that is on your `PATH` - for example `%USERPROFILE%\bin`, adding that folder under Settings → System → About → Advanced system settings → Environment Variables. Note that Ahoy runs command bodies through `bash -c` by default, so bash needs to be available (Git Bash, for instance) unless your config sets a custom `entrypoint`.
+**Windows** - native builds are published as `ahoy-bin-windows-amd64.exe` and `ahoy-bin-windows-arm64.exe` on the [latest release](https://github.com/ahoy-cli/ahoy/releases) page (also available as `ahoy-windows-amd64.zip` / `ahoy-windows-arm64.zip`). Download the one for your architecture, rename it `ahoy.exe`, and put it in a directory that is on your `PATH` - for example `%USERPROFILE%\bin`, adding that directory under Settings → System → About → Advanced system settings → Environment Variables. Note that Ahoy runs command bodies through `bash -c` by default, so bash needs to be available (Git Bash, for instance) unless your config sets a custom `entrypoint`.
 
 For WSL2, use the Linux binary above.
 
@@ -112,7 +112,7 @@ Every field is documented in the **[YAML Schema reference](https://ahoy-cli.gith
 ## Features
 
 - **Non-invasive** - wraps the commands and scripts you already use.
-- **Consistent** - commands always run relative to the `.ahoy.yml` file, but can be called from any subfolder.
+- **Consistent** - commands always run relative to the `.ahoy.yml` file, but can be called from any subdirectory.
 - **Visual** - see all your commands in one place with helpful descriptions.
 - **Flexible** - each repo or workspace gets its own commands.
 - **Fully interactive** - shells like MySQL and interactive prompts still work.
