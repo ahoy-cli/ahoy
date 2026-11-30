@@ -377,7 +377,7 @@ commands:
   # - Chain-friendly: Can be used with other commands using environment variables
   #
   # Environment variables:
-  # - AHOY_CONFIRM_RESPONSE: Pre-set response ('y' or 'true' to proceed)
+  # - AHOY_CONFIRM_RESPONSE: Pre-set response ('y', 'yes' or 'true' to proceed, anything else cancels)
   # - AHOY_CONFIRM_WAIT_SKIP: Set to '1' to skip the 3-second wait in automated mode
   #
   # Examples:
@@ -387,17 +387,20 @@ commands:
   confirm:
     cmd: |
       if [ -z "${AHOY_CONFIRM_RESPONSE}" ]; then
-        read -r -p ">> $1 [y/N] " AHOY_CONFIRM_RESPONSE
-        RESPONSE_LOWER=$(printf '%s' "${AHOY_CONFIRM_RESPONSE}" | tr '[:upper:]' '[:lower:]')
-        if [ "$RESPONSE_LOWER" != "y" ] && [ "$RESPONSE_LOWER" != "yes" ] && [ "$RESPONSE_LOWER" != "true" ]; then
-          echo "The operation was canceled."
-          exit 1
-        fi
+        read -r -p ">> $1 [y/N] " response
       else
-        if [ "${AHOY_CONFIRM_WAIT_SKIP}" != "1" ]; then
-          echo ">> $1 [y/N] ${AHOY_CONFIRM_RESPONSE}"
-          echo "Waiting for 3 seconds... Press Ctrl+C to cancel."
-          sleep 3
-        fi
+        response="${AHOY_CONFIRM_RESPONSE}"
+        echo ">> $1 [y/N] ${response}"
+      fi
+      # A pre-set answer is checked the same way as a typed one.
+      response=$(printf '%s' "$response" | tr '[:upper:]' '[:lower:]')
+      if [ "$response" != "y" ] && [ "$response" != "yes" ] && [ "$response" != "true" ]; then
+        echo "The operation was cancelled."
+        exit 1
+      fi
+      # Answered in advance, so pause for a chance to press Ctrl+C.
+      if [ -n "${AHOY_CONFIRM_RESPONSE}" ] && [ "${AHOY_CONFIRM_WAIT_SKIP}" != "1" ]; then
+        echo "Waiting for 3 seconds... Press Ctrl+C to cancel."
+        sleep 3
       fi
     hide: true
