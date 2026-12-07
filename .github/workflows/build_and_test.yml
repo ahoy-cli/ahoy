@@ -168,3 +168,42 @@ jobs:
           name: test-results-${{ matrix.os }}-${{ matrix.version }}
           path: C:\tmp\test-reports\
           retention-days: 30
+
+  # Property-based tests with Hegel (https://hegel.dev), run against the built
+  # binary. tests/property is its own Go module so Hegel stays out of the
+  # root module's vendor directory. Not on Windows: the properties drive bash
+  # commands and the TUI tests need a Unix pseudo-terminal.
+  property:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: tests/property
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tests/property/go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            tests/property/go.sum
+
+      - name: Verify dependencies
+        run: go mod verify
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Run property tests
+        env:
+          AHOY_PROPERTY_CASES: "2000"
+        run: go test -count=1 -timeout 55m -v ./...
