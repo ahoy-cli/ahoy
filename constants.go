@@ -16,6 +16,8 @@ const (
 const (
 	issueTypeVersionMismatch = "version_mismatch"
 	issueTypeMissingFile     = "missing_file"
+	issueTypeReservedName    = "reserved_name"
+	issueTypeUnsafeName      = "unsafe_name"
 )
 
 // Validation issue severities, used as ValidationIssue.Severity.

@@ -97,6 +97,9 @@ func sanitiseLogValue(value string) string {
 
 func (s *appState) logger(errType string, text string) {
 	log.SetFlags(0)
+	// Messages quote config values, so keep their control characters from
+	// reaching the terminal (see display.go).
+	text = sanitiseDisplayText(text)
 	if errType == logLevelDebug {
 		if s.verbose {
 			log.Println("[debug] " + text)
@@ -342,6 +345,21 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 	for _, name := range keys {
 		cmd := config.Commands[name]
 
+		// A name that would print control characters can't be shown or
+		// typed safely, so the command is left out (see display.go).
+		if !isSafeCommandName(name) {
+			s.logger(logLevelWarn, "Command '"+sanitiseName(name)+"' is ignored because its name contains control characters.")
+			continue
+		}
+		aliases := []string{}
+		for _, alias := range cmd.Aliases {
+			if !isSafeCommandName(alias) {
+				s.logger(logLevelWarn, "Alias '"+sanitiseName(alias)+"' of command '"+name+"' is ignored because it contains control characters.")
+				continue
+			}
+			aliases = append(aliases, alias)
+		}
+
 		// Check that a command has 'cmd' OR 'imports' set.
 		if cmd.Cmd == "" && cmd.Imports == nil {
 			configErrors = append(configErrors, "Command ["+name+"] has neither 'cmd' or 'imports' set. Check your yaml file.")
@@ -362,7 +380,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 
 		newCmd := &cobra.Command{
 			Use:     name,
-			Aliases: cmd.Aliases,
+			Aliases: aliases,
 			// A command that runs something owns every argument after its
 			// own name, exactly as it was typed - ahoy is a wrapper, so
 			// `ahoy chown -R .` must reach chown with its -R intact.
@@ -382,11 +400,11 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 		}
 
 		if cmd.Usage != "" {
-			newCmd.Short = cmd.Usage
+			newCmd.Short = sanitiseDisplayText(cmd.Usage)
 		}
 
 		if cmd.Description != "" {
-			newCmd.Long = cmd.Description
+			newCmd.Long = sanitiseDisplayText(cmd.Description)
 		}
 
 		if cmd.Cmd != "" {
@@ -586,19 +604,15 @@ func (s *appState) addDefaultCommands(commands []*cobra.Command) []*cobra.Comman
 	}
 	deprecatedInitCmd.Flags().Bool("force", false, "force overwriting the .ahoy.yml file in the current directory.")
 
-	// Don't add default commands if they've already been set.
-	hasConfig := false
+	// 'config' is reserved, so the config can't define it (see
+	// dropReservedCommands). 'init' can be replaced by the config's own
+	// command, as it could in v2.
+	commands = append(commands, configCmd)
 	hasInit := false
 	for _, cmd := range commands {
-		switch cmd.Name() {
-		case "config":
-			hasConfig = true
-		case "init":
+		if cmd.Name() == "init" {
 			hasInit = true
 		}
-	}
-	if !hasConfig {
-		commands = append(commands, configCmd)
 	}
 	if !hasInit {
 		commands = append(commands, deprecatedInitCmd)
@@ -789,11 +803,11 @@ func (s *appState) setupApp(localArgs []string) *cobra.Command {
 		if err != nil {
 			s.logger(logLevelFatal, err.Error())
 		}
-		commands := s.getCommands(config)
+		commands := s.dropReservedCommands(s.getCommands(config))
 		commands = s.addDefaultCommands(commands)
 		rootCmd.AddCommand(commands...)
 		if config.Usage != "" {
-			rootCmd.Short = config.Usage
+			rootCmd.Short = sanitiseDisplayText(config.Usage)
 		}
 	}
 

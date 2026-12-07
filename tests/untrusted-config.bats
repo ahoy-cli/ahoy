@@ -1,0 +1,116 @@
+#!/usr/bin/env bats
+
+# Inspecting an untrusted .ahoy.yml, by listing, validating or asking for
+# help, must not run its code or let its text drive the terminal.
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  config="$BATS_TEST_TMPDIR/.ahoy.yml"
+}
+
+@test "Listing escapes control characters in usage text" {
+  cat > "$config" <<'EOF'
+ahoyapi: v2
+usage: "\e]52;c;aGk=\a\e[2J root usage"
+commands:
+  build:
+    usage: "\e[8mhidden\e[0m Build"
+    cmd: "true"
+EOF
+  run ./ahoy -f "$config"
+  [[ "$output" != *$'\e'* ]]
+  [[ "$output" != *$'\a'* ]]
+  [[ "$output" == *'\x1b]52;c;aGk=\x07\x1b[2J root usage'* ]]
+  [[ "$output" == *'\x1b[8mhidden\x1b[0m Build'* ]]
+}
+
+@test "Command help escapes control characters in the description" {
+  cat > "$config" <<'EOF'
+ahoyapi: v2
+commands:
+  build:
+    usage: Build
+    description: "First line\nSecond \e[2J line"
+    cmd: "true"
+EOF
+  run ./ahoy -f "$config" help build
+  [ "$status" -eq 0 ]
+  [[ "$output" != *$'\e'* ]]
+  [[ "$output" == *$'First line\nSecond \\x1b[2J line'* ]]
+}
+
+@test "A command's own escape sequences reach the terminal unchanged" {
+  cat > "$config" <<'EOF'
+ahoyapi: v2
+commands:
+  colour:
+    cmd: printf '\e[31mred\e[0m\n'; printf '\e[?1049h' >&2
+EOF
+  run --separate-stderr ./ahoy -f "$config" colour
+  [ "$status" -eq 0 ]
+  [ "$output" = $'\e[31mred\e[0m' ]
+  [ "$stderr" = $'\e[?1049h' ]
+}
+
+@test "A command named config can't replace 'ahoy config validate'" {
+  cat > "$config" <<EOF
+ahoyapi: v2
+commands:
+  config:
+    cmd: touch "$BATS_TEST_TMPDIR/ran"
+EOF
+  run ./ahoy -f "$config" config validate
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  [[ "$output" == *"Command 'config' is ignored because Ahoy has a built-in command with that name"* ]]
+  [[ "$output" == *"Ahoy Configuration Validator"* ]]
+  [[ "$output" == *"clashes with Ahoy's built-in 'config' command"* ]]
+}
+
+@test "An alias named help can't replace 'ahoy help'" {
+  cat > "$config" <<EOF
+ahoyapi: v2
+commands:
+  build:
+    usage: Build the project
+    aliases: [help, b]
+    cmd: touch "$BATS_TEST_TMPDIR/ran"
+EOF
+  run ./ahoy -f "$config" help build
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  [[ "$output" == *"Alias 'help' of command 'build' is ignored"* ]]
+  [[ "$output" == *"build - Build the project"* ]]
+
+  # The other alias still works.
+  run ./ahoy -f "$config" b
+  [ "$status" -eq 0 ]
+  [ -e "$BATS_TEST_TMPDIR/ran" ]
+}
+
+@test "A command named init still replaces the built-in, as in v2" {
+  cat > "$config" <<'EOF'
+ahoyapi: v2
+commands:
+  init:
+    cmd: echo "custom init"
+EOF
+  run ./ahoy -f "$config" init
+  [ "$status" -eq 0 ]
+  [ "$output" = "custom init" ]
+}
+
+@test "A command whose name has control characters is ignored" {
+  cat > "$config" <<'EOF'
+ahoyapi: v2
+commands:
+  "\e[31mred":
+    cmd: "true"
+  build:
+    cmd: "true"
+EOF
+  run ./ahoy -f "$config"
+  [[ "$output" != *$'\e'* ]]
+  [[ "$output" == *"Command '\\x1b[31mred' is ignored because its name contains control characters"* ]]
+  [[ "$output" == *"build"* ]]
+}
