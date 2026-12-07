@@ -204,7 +204,9 @@ func getConfig(file string) (Config, error) {
 		return config, err
 	}
 
-	if config.Entrypoint == nil {
+	// An empty entrypoint list gives exec nothing to run, so it falls back to
+	// the default like a missing one.
+	if len(config.Entrypoint) == 0 {
 		config.Entrypoint = []string{"bash", "-c", "{{cmd}}", "{{name}}"}
 	}
 

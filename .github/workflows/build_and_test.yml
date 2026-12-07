@@ -175,6 +175,7 @@ jobs:
   # commands and the TUI tests need a Unix pseudo-terminal.
   property:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
