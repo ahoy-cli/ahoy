@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"maps"
 	"slices"
 	"testing"
 
@@ -70,26 +71,25 @@ func TestDisplayWriterSanitises(t *testing.T) {
 
 func TestDropReservedCommands(t *testing.T) {
 	s := newAppState()
-	commands := []*cobra.Command{
-		{Use: "config"},
-		{Use: "help"},
-		{Use: "completion"},
-		{Use: cobra.ShellCompRequestCmd},
-		{Use: "init"},
-		{Use: "build", Aliases: []string{"help", "b", "config"}},
+	commands := map[string]Command{
+		"config":                  {Cmd: "true"},
+		"config extra":            {Cmd: "true"},
+		"help":                    {Imports: []string{"missing.ahoy.yml"}},
+		"completion":              {Cmd: "true"},
+		cobra.ShellCompRequestCmd: {Cmd: "true"},
+		"init":                    {Cmd: "true"},
+		"build":                   {Cmd: "true", Aliases: []string{"help", "b", "config"}},
+		"build config":            {Cmd: "true"},
 	}
 
 	kept := s.dropReservedCommands(commands)
 
-	var names []string
-	for _, cmd := range kept {
-		names = append(names, cmd.Name())
-	}
-	if want := []string{"init", "build"}; !slices.Equal(names, want) {
+	names := slices.Sorted(maps.Keys(kept))
+	if want := []string{"build", "build config", "init"}; !slices.Equal(names, want) {
 		t.Fatalf("kept %q, want %q", names, want)
 	}
-	if want := []string{"b"}; !slices.Equal(kept[1].Aliases, want) {
-		t.Errorf("build aliases = %q, want %q", kept[1].Aliases, want)
+	if want := []string{"b"}; !slices.Equal(kept["build"].Aliases, want) {
+		t.Errorf("build aliases = %q, want %q", kept["build"].Aliases, want)
 	}
 }
 

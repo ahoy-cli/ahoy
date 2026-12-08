@@ -491,7 +491,9 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				cmdEnvVars = append(cmdEnvVars, ahoyEnvVars...)
 
 				if s.verbose {
-					log.Println("===> Ahoy", cmdName, "from", s.sourcefile, ":", cmdItems)
+					// Command text comes from the config, so it is escaped like
+					// the rest of Ahoy's own output.
+					log.Print(sanitiseDisplayText(fmt.Sprintln("===> Ahoy", cmdName, "from", s.sourcefile, ":", cmdItems)))
 				}
 				// gosec: executing operator-supplied commands from .ahoy.yml is
 				// the entire purpose of ahoy, so the "tainted input" here is the
@@ -822,7 +824,8 @@ func (s *appState) setupApp(localArgs []string) *cobra.Command {
 		if err != nil {
 			s.logger(logLevelFatal, err.Error())
 		}
-		commands := s.dropReservedCommands(s.getCommands(config))
+		config.Commands = s.dropReservedCommands(config.Commands)
+		commands := s.getCommands(config)
 		commands = s.addDefaultCommands(commands)
 		rootCmd.AddCommand(commands...)
 		if config.Usage != "" {

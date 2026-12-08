@@ -77,7 +77,12 @@ type result struct {
 // not leak AHOY_* settings from the caller. A run that outlasts
 // commandTimeout is an error, so a hang can't pass as a result.
 func runAhoy(dir string, args ...string) (result, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	return runAhoyWithin(commandTimeout, dir, args...)
+}
+
+// runAhoyWithin is runAhoy with its own timeout.
+func runAhoyWithin(timeout time.Duration, dir string, args ...string) (result, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, ahoyBin, args...)
@@ -99,7 +104,7 @@ func runAhoy(dir string, args ...string) (result, error) {
 
 	res := result{stdout: stdout.Bytes(), stderr: stderr.Bytes()}
 	if ctx.Err() != nil {
-		return res, fmt.Errorf("ahoy %q timed out after %s, stderr: %q", args, commandTimeout, res.stderr)
+		return res, fmt.Errorf("ahoy %q timed out after %s, stderr: %q", args, timeout, res.stderr)
 	}
 	var exitErr *exec.ExitError
 	switch {

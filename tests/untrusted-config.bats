@@ -159,3 +159,32 @@ EOF2
   [[ "$output" == *"Command [tools] has 'imports' set, but no commands were found."* ]]
   [[ "$output" == *"missing.ahoy.yml"* ]]
 }
+
+@test "A reserved command with a missing import doesn't stop Ahoy" {
+  cat > "$config" <<'EOF2'
+ahoyapi: v2
+commands:
+  config:
+    imports: [missing.ahoy.yml]
+  build:
+    cmd: echo built
+EOF2
+  run ./ahoy -f "$config" build
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Command 'config' is ignored because Ahoy has a built-in command with that name"* ]]
+  [[ "$output" == *"built"* ]]
+  [[ "$output" != *"no commands were found"* ]]
+}
+
+@test "The verbose banner escapes control characters in the command" {
+  cat > "$config" <<'EOF2'
+ahoyapi: v2
+commands:
+  quiet:
+    cmd: ": # \e[2J"
+EOF2
+  run ./ahoy -f "$config" --verbose quiet
+  [ "$status" -eq 0 ]
+  [[ "$output" != *$'\e'* ]]
+  [[ "$output" == *'===> Ahoy quiet from'*'\x1b[2J'* ]]
+}

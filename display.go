@@ -13,6 +13,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -101,24 +102,34 @@ func (w displayWriter) Write(p []byte) (int, error) {
 }
 
 // dropReservedCommands removes top-level commands and aliases that use a
-// reserved name, warning about each, so Ahoy's own command always answers.
-func (s *appState) dropReservedCommands(commands []*cobra.Command) []*cobra.Command {
-	kept := []*cobra.Command{}
-	for _, cmd := range commands {
-		if reservedCommandNames[cmd.Name()] {
-			s.logger(logLevelWarn, "Command '"+cmd.Name()+"' is ignored because Ahoy has a built-in command with that name. Rename it in your .ahoy.yml.")
+// reserved name, warning about each, so Ahoy's own command always answers. It
+// runs on the config before any command is built, so a reserved command's
+// imports are never loaded and can't stop Ahoy with an error. A key is
+// matched by the text before its first space, which is the name Cobra uses.
+func (s *appState) dropReservedCommands(commands map[string]Command) map[string]Command {
+	names := make([]string, 0, len(commands))
+	for name := range commands {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	kept := make(map[string]Command, len(commands))
+	for _, name := range names {
+		cmd := commands[name]
+		if effectiveName, _, _ := strings.Cut(name, " "); reservedCommandNames[effectiveName] {
+			s.logger(logLevelWarn, "Command '"+sanitiseName(name)+"' is ignored because Ahoy has a built-in command with that name. Rename it in your .ahoy.yml.")
 			continue
 		}
 		aliases := []string{}
 		for _, alias := range cmd.Aliases {
 			if reservedCommandNames[alias] {
-				s.logger(logLevelWarn, "Alias '"+alias+"' of command '"+cmd.Name()+"' is ignored because Ahoy has a built-in command with that name.")
+				s.logger(logLevelWarn, "Alias '"+alias+"' of command '"+sanitiseName(name)+"' is ignored because Ahoy has a built-in command with that name.")
 				continue
 			}
 			aliases = append(aliases, alias)
 		}
 		cmd.Aliases = aliases
-		kept = append(kept, cmd)
+		kept[name] = cmd
 	}
 	return kept
 }
