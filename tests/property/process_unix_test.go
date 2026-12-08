@@ -49,13 +49,29 @@ commands:
 	// If the assertion below fails, don't leave sleep running.
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 
-	// The orphaned process is reaped shortly after it's killed.
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		if !isRunning(t, pid) {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("sleep (PID %d) is still running after ahoy timed out", pid)
+}
+
+// isRunning reports whether process pid is alive. A zombie counts as
+// stopped: it has been killed but not yet reaped, which on Linux can take a
+// while when PID 1 is slow to reap orphans.
+func isRunning(t *testing.T, pid int) bool {
+	t.Helper()
+	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	var exitErr *exec.ExitError
+	switch {
+	case errors.As(err, &exitErr):
+		// ps exits non-zero when there's no such process.
+		return false
+	case err != nil:
+		t.Fatalf("check process %d: %v", pid, err)
+	}
+	return !strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
 }
