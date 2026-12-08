@@ -101,6 +101,9 @@ func TestInspectionOutputHasNoControlCharacters(t *testing.T) {
 		dir := ht.TempDir()
 		text := hegel.Text().MaxSize(10)
 		name := hegel.Draw(ht, text)
+		// Process arguments can't hold NUL, so the help argument is drawn
+		// separately and name stays unrestricted to test the config key.
+		helpArg := hegel.Draw(ht, withoutNUL(text))
 		cfg := map[string]any{
 			"ahoyapi": "v2",
 			"usage":   hegel.Draw(ht, text),
@@ -120,7 +123,7 @@ func TestInspectionOutputHasNoControlCharacters(t *testing.T) {
 		}
 		writeFile(ht, dir, ".ahoy.yml", string(out))
 
-		for _, args := range [][]string{{}, {"config", "validate"}, {"help", name}} {
+		for _, args := range [][]string{{}, {"config", "validate"}, {"help", helpArg}} {
 			if len(args) == 2 && args[0] == "help" && !hegel.Draw(ht, hegel.Booleans()) {
 				continue
 			}

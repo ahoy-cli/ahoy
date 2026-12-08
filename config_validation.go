@@ -239,11 +239,14 @@ func validateCommandNames(cmdName string, cmd Command, configFile string) []Vali
 			Suggestion: "Rename the command using printable characters only.",
 		})
 	}
-	if reservedCommandNames[cmdName] {
+	// Cobra names a command by the text before the first space, so the key
+	// "config extra" is the command "config".
+	effectiveName, _, _ := strings.Cut(cmdName, " ")
+	if reservedCommandNames[effectiveName] {
 		issues = append(issues, ValidationIssue{
 			Type:       issueTypeReservedName,
 			Severity:   severityWarning,
-			Message:    fmt.Sprintf("Command '%s' clashes with Ahoy's built-in '%s' command, so Ahoy ignores it.", shown, shown),
+			Message:    fmt.Sprintf("Command '%s' clashes with Ahoy's built-in '%s' command, so Ahoy ignores it.", shown, sanitiseName(effectiveName)),
 			File:       configFile,
 			Field:      "commands." + shown,
 			Suggestion: "Rename the command.",

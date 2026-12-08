@@ -73,6 +73,10 @@ type appState struct {
 	versionFlagSet        bool
 	helpFlagSet           bool
 	bashCompletionFlagSet bool
+	// unsafeNamesIgnored counts commands left out because their names have
+	// control characters, so an import group emptied that way isn't
+	// mistaken for missing import files.
+	unsafeNamesIgnored int
 }
 
 func newAppState() *appState {
@@ -252,6 +256,18 @@ func (s *appState) processImport(include string, commands map[string]*cobra.Comm
 	}
 }
 
+// missingImports returns the import paths that don't exist, as written in the
+// config.
+func (s *appState) missingImports(imports []string) []string {
+	var missing []string
+	for _, importPath := range imports {
+		if !fileExists(expandPath(importPath, s.srcDir)) {
+			missing = append(missing, importPath)
+		}
+	}
+	return missing
+}
+
 func (s *appState) getSubCommands(includes []string) []*cobra.Command {
 	subCommands := []*cobra.Command{}
 	if len(includes) == 0 {
@@ -351,6 +367,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 		// typed safely, so the command is left out (see display.go).
 		if !isSafeCommandName(name) {
 			s.logger(logLevelWarn, "Command '"+sanitiseName(name)+"' is ignored because its name contains control characters.")
+			s.unsafeNamesIgnored++
 			continue
 		}
 		aliases := []string{}
@@ -514,19 +531,19 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 		}
 
 		if cmd.Imports != nil {
+			ignoredBefore := s.unsafeNamesIgnored
 			subCommands := s.getSubCommands(cmd.Imports)
+			missingFiles := s.missingImports(cmd.Imports)
+			if len(subCommands) == 0 && len(missingFiles) == 0 && s.unsafeNamesIgnored > ignoredBefore {
+				// Every imported command was ignored for its name. Leave
+				// this group out rather than stopping, so the rest of the
+				// config and `ahoy config validate` still work.
+				s.logger(logLevelWarn, "Command '"+sanitiseName(name)+"' is left out because every command it imports was ignored.")
+				continue
+			}
 			if len(subCommands) == 0 {
 				if !cmd.Optional {
 					errorMsg := fmt.Sprintf("Command [%s] has 'imports' set, but no commands were found.", sanitiseLogValue(name))
-
-					// List any import files that are missing to help diagnose the issue.
-					var missingFiles []string
-					for _, importPath := range cmd.Imports {
-						fullPath := expandPath(importPath, s.srcDir)
-						if !fileExists(fullPath) {
-							missingFiles = append(missingFiles, importPath)
-						}
-					}
 
 					if len(missingFiles) > 0 {
 						errorMsg += fmt.Sprintf("\n\nMissing import files: %s", sanitiseLogValue(strings.Join(missingFiles, ", ")))

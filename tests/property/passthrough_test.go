@@ -70,9 +70,6 @@ func TestArgumentsPassThroughUnchanged(t *testing.T) {
 		if err != nil {
 			ht.Fatal(err)
 		}
-		if res.timedOut {
-			ht.Fatalf("ahoy timed out")
-		}
 		if res.exitCode != 0 {
 			ht.Fatalf("exit code %d, stderr: %q", res.exitCode, res.stderr)
 		}

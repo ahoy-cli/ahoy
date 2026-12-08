@@ -103,6 +103,8 @@ func TestValidateCommandNames(t *testing.T) {
 		{"ordinary name", "build", []string{"b"}, nil},
 		{"init can be replaced", "init", nil, nil},
 		{"reserved name", "config", nil, []string{issueTypeReservedName}},
+		{"reserved first word", "config extra", nil, []string{issueTypeReservedName}},
+		{"reserved name later in the key", "build config", nil, nil},
 		{"reserved alias", "build", []string{"help"}, []string{issueTypeReservedName}},
 		{"unsafe name", "\x1b[31mred", nil, []string{issueTypeUnsafeName}},
 		{"unsafe alias", "build", []string{"b\x1b"}, []string{issueTypeUnsafeName}},

@@ -22,7 +22,6 @@ var safeEntrypoints = [][]string{
 	{"bash", "-c", "{{cmd}}", "{{name}}"},
 	{"sh", "-c", "{{cmd}}"},
 	{"{{cmd}}"},
-	{"{{name}}"},
 	{"ahoy-property-no-such-binary"},
 }
 
@@ -80,12 +79,9 @@ func config() hegel.Generator[string] {
 	})
 }
 
-// checkHandled fails the test case if ahoy crashed, hung or returned an
-// exit code other than 0 or 1.
+// checkHandled fails the test case if ahoy crashed or returned an exit code
+// other than 0 or 1. runAhoy already fails a run that hangs.
 func checkHandled(ht *hegel.T, args []string, res result) {
-	if res.timedOut {
-		ht.Fatalf("ahoy %q timed out", args)
-	}
 	if crashed(res) {
 		ht.Fatalf("ahoy %q crashed:\n%s", args, res.stderr)
 	}

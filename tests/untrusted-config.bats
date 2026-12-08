@@ -114,3 +114,48 @@ EOF
   [[ "$output" == *"Command '\\x1b[31mred' is ignored because its name contains control characters"* ]]
   [[ "$output" == *"build"* ]]
 }
+
+@test "An import with only control-character names doesn't block other commands" {
+  cat > "$BATS_TEST_TMPDIR/bad.ahoy.yml" <<'EOF2'
+ahoyapi: v2
+commands:
+  "\e[31mred":
+    cmd: "true"
+EOF2
+  cat > "$config" <<'EOF2'
+ahoyapi: v2
+commands:
+  tools:
+    imports: [bad.ahoy.yml]
+  build:
+    cmd: echo built
+EOF2
+  run ./ahoy -f "$config" build
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Command 'tools' is left out because every command it imports was ignored."* ]]
+  [[ "$output" == *"built"* ]]
+
+  run ./ahoy -f "$config" config validate
+  [[ "$output" == *"Ahoy Configuration Validator"* ]]
+}
+
+@test "A missing import is still an error when another import is ignored" {
+  cat > "$BATS_TEST_TMPDIR/bad.ahoy.yml" <<'EOF2'
+ahoyapi: v2
+commands:
+  "\e[31mred":
+    cmd: "true"
+EOF2
+  cat > "$config" <<'EOF2'
+ahoyapi: v2
+commands:
+  tools:
+    imports: [bad.ahoy.yml, missing.ahoy.yml]
+  build:
+    cmd: echo built
+EOF2
+  run ./ahoy -f "$config" build
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Command [tools] has 'imports' set, but no commands were found."* ]]
+  [[ "$output" == *"missing.ahoy.yml"* ]]
+}

@@ -71,11 +71,11 @@ type result struct {
 	stdout   []byte
 	stderr   []byte
 	exitCode int
-	timedOut bool
 }
 
 // runAhoy runs the ahoy binary in dir with args and an environment that does
-// not leak AHOY_* settings from the caller.
+// not leak AHOY_* settings from the caller. A run that outlasts
+// commandTimeout is an error, so a hang can't pass as a result.
 func runAhoy(dir string, args ...string) (result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
@@ -90,12 +90,16 @@ func runAhoy(dir string, args ...string) (result, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	// Ahoy starts commands of its own, which can keep the output pipes open
+	// after ahoy is killed. Kill them all and stop waiting on the pipes soon
+	// after.
+	killProcessGroupOnCancel(cmd)
+	cmd.WaitDelay = time.Second
 	err := cmd.Run()
 
 	res := result{stdout: stdout.Bytes(), stderr: stderr.Bytes()}
 	if ctx.Err() != nil {
-		res.timedOut = true
-		return res, nil
+		return res, fmt.Errorf("ahoy %q timed out after %s, stderr: %q", args, commandTimeout, res.stderr)
 	}
 	var exitErr *exec.ExitError
 	switch {
