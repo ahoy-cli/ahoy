@@ -64,14 +64,36 @@ commands:
 // while when PID 1 is slow to reap orphans.
 func isRunning(t *testing.T, pid int) bool {
 	t.Helper()
-	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
-	var exitErr *exec.ExitError
-	switch {
-	case errors.As(err, &exitErr):
-		// ps exits non-zero when there's no such process.
+	if !pidExists(t, pid) {
 		return false
-	case err != nil:
-		t.Fatalf("check process %d: %v", pid, err)
+	}
+	// The PID exists, so ask ps whether it's a zombie.
+	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		// ps fails when the process was reaped since the check above, which
+		// is fine. Any other failure is a broken check, not a pass.
+		if !pidExists(t, pid) {
+			return false
+		}
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			t.Fatalf("check process %d with ps: %v, stderr: %q", pid, err, exitErr.Stderr)
+		}
+		t.Fatalf("check process %d with ps: %v", pid, err)
 	}
 	return !strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
+}
+
+// pidExists reports whether pid belongs to any process, zombies included.
+func pidExists(t *testing.T, pid int) bool {
+	t.Helper()
+	err := syscall.Kill(pid, 0)
+	switch {
+	case err == nil, errors.Is(err, syscall.EPERM):
+		return true
+	case errors.Is(err, syscall.ESRCH):
+		return false
+	}
+	t.Fatalf("check process %d: %v", pid, err)
+	return false
 }
