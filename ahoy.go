@@ -73,6 +73,10 @@ type appState struct {
 	versionFlagSet        bool
 	helpFlagSet           bool
 	bashCompletionFlagSet bool
+	// unsafeNamesIgnored counts commands left out because their names have
+	// control characters, so an import group emptied that way isn't
+	// mistaken for missing import files.
+	unsafeNamesIgnored int
 }
 
 func newAppState() *appState {
@@ -97,6 +101,9 @@ func sanitiseLogValue(value string) string {
 
 func (s *appState) logger(errType string, text string) {
 	log.SetFlags(0)
+	// Messages quote config values, so keep their control characters from
+	// reaching the terminal (see display.go).
+	text = sanitiseDisplayText(text)
 	if errType == logLevelDebug {
 		if s.verbose {
 			log.Println("[debug] " + text)
@@ -201,7 +208,9 @@ func getConfig(file string) (Config, error) {
 		return config, err
 	}
 
-	if config.Entrypoint == nil {
+	// An empty entrypoint list gives exec nothing to run, so it falls back to
+	// the default like a missing one.
+	if len(config.Entrypoint) == 0 {
 		config.Entrypoint = []string{"bash", "-c", "{{cmd}}", "{{name}}"}
 	}
 
@@ -245,6 +254,18 @@ func (s *appState) processImport(include string, commands map[string]*cobra.Comm
 	for _, command := range includeCommands {
 		commands[command.Name()] = command
 	}
+}
+
+// missingImports returns the import paths that don't exist, as written in the
+// config.
+func (s *appState) missingImports(imports []string) []string {
+	var missing []string
+	for _, importPath := range imports {
+		if !fileExists(expandPath(importPath, s.srcDir)) {
+			missing = append(missing, importPath)
+		}
+	}
+	return missing
 }
 
 func (s *appState) getSubCommands(includes []string) []*cobra.Command {
@@ -342,6 +363,22 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 	for _, name := range keys {
 		cmd := config.Commands[name]
 
+		// A name that would print control characters can't be shown or
+		// typed safely, so the command is left out (see display.go).
+		if !isSafeCommandName(name) {
+			s.logger(logLevelWarn, "Command '"+sanitiseName(name)+"' is ignored because its name contains control characters.")
+			s.unsafeNamesIgnored++
+			continue
+		}
+		aliases := []string{}
+		for _, alias := range cmd.Aliases {
+			if !isSafeCommandName(alias) {
+				s.logger(logLevelWarn, "Alias '"+sanitiseName(alias)+"' of command '"+name+"' is ignored because it contains control characters.")
+				continue
+			}
+			aliases = append(aliases, alias)
+		}
+
 		// Check that a command has 'cmd' OR 'imports' set.
 		if cmd.Cmd == "" && cmd.Imports == nil {
 			configErrors = append(configErrors, "Command ["+name+"] has neither 'cmd' or 'imports' set. Check your yaml file.")
@@ -362,7 +399,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 
 		newCmd := &cobra.Command{
 			Use:     name,
-			Aliases: cmd.Aliases,
+			Aliases: aliases,
 			// A command that runs something owns every argument after its
 			// own name, exactly as it was typed - ahoy is a wrapper, so
 			// `ahoy chown -R .` must reach chown with its -R intact.
@@ -382,11 +419,11 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 		}
 
 		if cmd.Usage != "" {
-			newCmd.Short = cmd.Usage
+			newCmd.Short = sanitiseDisplayText(cmd.Usage)
 		}
 
 		if cmd.Description != "" {
-			newCmd.Long = cmd.Description
+			newCmd.Long = sanitiseDisplayText(cmd.Description)
 		}
 
 		if cmd.Cmd != "" {
@@ -454,7 +491,9 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				cmdEnvVars = append(cmdEnvVars, ahoyEnvVars...)
 
 				if s.verbose {
-					log.Println("===> Ahoy", cmdName, "from", s.sourcefile, ":", cmdItems)
+					// Command text comes from the config, so it is escaped like
+					// the rest of Ahoy's own output.
+					log.Print(sanitiseDisplayText(fmt.Sprintln("===> Ahoy", cmdName, "from", s.sourcefile, ":", cmdItems)))
 				}
 				// gosec: executing operator-supplied commands from .ahoy.yml is
 				// the entire purpose of ahoy, so the "tainted input" here is the
@@ -494,19 +533,19 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 		}
 
 		if cmd.Imports != nil {
+			ignoredBefore := s.unsafeNamesIgnored
 			subCommands := s.getSubCommands(cmd.Imports)
+			missingFiles := s.missingImports(cmd.Imports)
+			if len(subCommands) == 0 && len(missingFiles) == 0 && s.unsafeNamesIgnored > ignoredBefore {
+				// Every imported command was ignored for its name. Leave
+				// this group out rather than stopping, so the rest of the
+				// config and `ahoy config validate` still work.
+				s.logger(logLevelWarn, "Command '"+sanitiseName(name)+"' is left out because every command it imports was ignored.")
+				continue
+			}
 			if len(subCommands) == 0 {
 				if !cmd.Optional {
 					errorMsg := fmt.Sprintf("Command [%s] has 'imports' set, but no commands were found.", sanitiseLogValue(name))
-
-					// List any import files that are missing to help diagnose the issue.
-					var missingFiles []string
-					for _, importPath := range cmd.Imports {
-						fullPath := expandPath(importPath, s.srcDir)
-						if !fileExists(fullPath) {
-							missingFiles = append(missingFiles, importPath)
-						}
-					}
 
 					if len(missingFiles) > 0 {
 						errorMsg += fmt.Sprintf("\n\nMissing import files: %s", sanitiseLogValue(strings.Join(missingFiles, ", ")))
@@ -586,19 +625,15 @@ func (s *appState) addDefaultCommands(commands []*cobra.Command) []*cobra.Comman
 	}
 	deprecatedInitCmd.Flags().Bool("force", false, "force overwriting the .ahoy.yml file in the current directory.")
 
-	// Don't add default commands if they've already been set.
-	hasConfig := false
+	// 'config' is reserved, so the config can't define it (see
+	// dropReservedCommands). 'init' can be replaced by the config's own
+	// command, as it could in v2.
+	commands = append(commands, configCmd)
 	hasInit := false
 	for _, cmd := range commands {
-		switch cmd.Name() {
-		case "config":
-			hasConfig = true
-		case "init":
+		if cmd.Name() == "init" {
 			hasInit = true
 		}
-	}
-	if !hasConfig {
-		commands = append(commands, configCmd)
 	}
 	if !hasInit {
 		commands = append(commands, deprecatedInitCmd)
@@ -789,11 +824,12 @@ func (s *appState) setupApp(localArgs []string) *cobra.Command {
 		if err != nil {
 			s.logger(logLevelFatal, err.Error())
 		}
+		config.Commands = s.dropReservedCommands(config.Commands)
 		commands := s.getCommands(config)
 		commands = s.addDefaultCommands(commands)
 		rootCmd.AddCommand(commands...)
 		if config.Usage != "" {
-			rootCmd.Short = config.Usage
+			rootCmd.Short = sanitiseDisplayText(config.Usage)
 		}
 	}
 

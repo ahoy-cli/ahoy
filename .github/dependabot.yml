@@ -13,6 +13,17 @@ updates:
     assignees:
       - "ocean"
 
+  # Go modules for the property tests, a separate module so Hegel and the
+  # native libraries it embeds stay out of the root module's vendor directory.
+  - package-ecosystem: "gomod"
+    directory: "/tests/property"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    assignees:
+      - "ocean"
+
   # GitHub Actions. Dependabot looks for .github/workflows under this
   # directory, so it must be the repo root.
   - package-ecosystem: "github-actions"

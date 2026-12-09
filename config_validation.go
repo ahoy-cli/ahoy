@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -171,6 +172,7 @@ func ValidateConfig(config Config, configFile string) ValidationResult {
 	result.Issues = append(result.Issues, validateFeatures(config, configFile, currentVersion)...)
 
 	for cmdName, cmd := range config.Commands {
+		result.Issues = append(result.Issues, validateCommandNames(cmdName, cmd, configFile)...)
 		result.Issues = append(result.Issues, validateCommand(cmdName, cmd, configFile, currentVersion)...)
 	}
 
@@ -216,6 +218,64 @@ func validateFeatures(config Config, configFile, currentVersion string) []Valida
 		})
 	}
 
+	return issues
+}
+
+// validateCommandNames reports a command name or alias that Ahoy ignores:
+// one that clashes with a built-in command, or one with control characters
+// (see display.go). It runs on the top-level config, where reserved names
+// apply.
+func validateCommandNames(cmdName string, cmd Command, configFile string) []ValidationIssue {
+	var issues []ValidationIssue
+	shown := sanitiseName(cmdName)
+
+	if !isSafeCommandName(cmdName) {
+		return append(issues, ValidationIssue{
+			Type:       issueTypeUnsafeName,
+			Severity:   severityWarning,
+			Message:    fmt.Sprintf("Command '%s' has control characters in its name, so Ahoy ignores it.", shown),
+			File:       configFile,
+			Field:      "commands." + shown,
+			Suggestion: "Rename the command using printable characters only.",
+		})
+	}
+	// Cobra names a command by the text before the first space, so the key
+	// "config extra" is the command "config".
+	effectiveName, _, _ := strings.Cut(cmdName, " ")
+	if reservedCommandNames[effectiveName] {
+		issues = append(issues, ValidationIssue{
+			Type:       issueTypeReservedName,
+			Severity:   severityWarning,
+			Message:    fmt.Sprintf("Command '%s' clashes with Ahoy's built-in '%s' command, so Ahoy ignores it.", shown, sanitiseName(effectiveName)),
+			File:       configFile,
+			Field:      "commands." + shown,
+			Suggestion: "Rename the command.",
+		})
+	}
+
+	for _, alias := range cmd.Aliases {
+		shownAlias := sanitiseName(alias)
+		switch {
+		case !isSafeCommandName(alias):
+			issues = append(issues, ValidationIssue{
+				Type:       issueTypeUnsafeName,
+				Severity:   severityWarning,
+				Message:    fmt.Sprintf("Alias '%s' of command '%s' has control characters, so Ahoy ignores it.", shownAlias, shown),
+				File:       configFile,
+				Field:      "commands." + shown + ".aliases",
+				Suggestion: "Use printable characters only.",
+			})
+		case reservedCommandNames[alias]:
+			issues = append(issues, ValidationIssue{
+				Type:       issueTypeReservedName,
+				Severity:   severityWarning,
+				Message:    fmt.Sprintf("Alias '%s' of command '%s' clashes with Ahoy's built-in '%s' command, so Ahoy ignores it.", shownAlias, shown, shownAlias),
+				File:       configFile,
+				Field:      "commands." + shown + ".aliases",
+				Suggestion: "Remove or rename the alias.",
+			})
+		}
+	}
 	return issues
 }
 
@@ -515,74 +575,78 @@ func generateRecommendations(result ConfigReport) []string {
 
 // PrintConfigReport prints a comprehensive diagnostic report to stdout.
 func PrintConfigReport(result ConfigReport) {
-	fmt.Println("Ahoy Configuration Validator")
-	fmt.Println("========================")
-	fmt.Println()
+	// The report quotes config values, so keep their control characters from
+	// reaching the terminal (see display.go).
+	out := displayWriter{out: os.Stdout}
 
-	fmt.Printf("📁 Configuration file: %s ", result.ConfigFile)
+	fmt.Fprintln(out, "Ahoy Configuration Validator")
+	fmt.Fprintln(out, "========================")
+	fmt.Fprintln(out)
+
+	fmt.Fprintf(out, "📁 Configuration file: %s ", result.ConfigFile)
 	if result.ConfigExists {
-		fmt.Println("✅ (found)")
+		fmt.Fprintln(out, "✅ (found)")
 	} else {
-		fmt.Println("❌ (not found)")
-		fmt.Println()
-		fmt.Println("💡 Run 'ahoy config init' to create a new configuration file")
+		fmt.Fprintln(out, "❌ (not found)")
+		fmt.Fprintln(out)
+		fmt.Fprintln(out, "💡 Run 'ahoy config init' to create a new configuration file")
 		return
 	}
 
-	fmt.Printf("📋 API Version: %s ", result.APIVersion)
+	fmt.Fprintf(out, "📋 API Version: %s ", result.APIVersion)
 	if result.APIVersion == "v2" {
-		fmt.Println("✅ (supported)")
+		fmt.Fprintln(out, "✅ (supported)")
 	} else {
-		fmt.Println("❌ (unsupported)")
+		fmt.Fprintln(out, "❌ (unsupported)")
 	}
 
-	fmt.Printf("🔧 Ahoy Version: %s\n", result.AhoyVersion)
+	fmt.Fprintf(out, "🔧 Ahoy Version: %s\n", result.AhoyVersion)
 
-	fmt.Print("✅ Syntax: ")
+	fmt.Fprint(out, "✅ Syntax: ")
 	if result.ConfigValid {
-		fmt.Println("Valid YAML")
+		fmt.Fprintln(out, "Valid YAML")
 	} else {
-		fmt.Println("❌ Invalid YAML")
+		fmt.Fprintln(out, "❌ Invalid YAML")
 		if result.ParseError != "" {
-			fmt.Printf("   %s\n", result.ParseError)
+			fmt.Fprintf(out, "   %s\n", result.ParseError)
 		}
 	}
 
-	fmt.Println()
+	fmt.Fprintln(out)
 
 	if len(result.ValidationResult.Issues) > 0 {
-		fmt.Println("🔍 Issues Found:")
-		fmt.Println()
+		fmt.Fprintln(out, "🔍 Issues Found:")
+		fmt.Fprintln(out)
 
 		for i, issue := range result.ValidationResult.Issues {
-			fmt.Printf("%d. ", i+1)
+			fmt.Fprintf(out, "%d. ", i+1)
 			switch issue.Severity {
 			case severityError:
-				fmt.Printf("❌ %s\n", issue.Message)
+				fmt.Fprintf(out, "❌ %s\n", issue.Message)
 			case severityWarning:
-				fmt.Printf("⚠️  %s\n", issue.Message)
+				fmt.Fprintf(out, "⚠️  %s\n", issue.Message)
 			case severityInfo:
-				fmt.Printf("ℹ️  %s\n", issue.Message)
+				fmt.Fprintf(out, "ℹ️  %s\n", issue.Message)
 			}
 
 			if issue.Field != "" {
-				fmt.Printf("   📍 Location: %s\n", issue.Field)
+				fmt.Fprintf(out, "   📍 Location: %s\n", issue.Field)
 			}
 			if issue.RequiredVersion != "" {
-				fmt.Printf("   📦 Required Version: %s (current: %s)\n", issue.RequiredVersion, issue.CurrentVersion)
+				fmt.Fprintf(out, "   📦 Required Version: %s (current: %s)\n", issue.RequiredVersion, issue.CurrentVersion)
 			}
 			if issue.Suggestion != "" {
-				fmt.Printf("   💡 Fix: %s\n", issue.Suggestion)
+				fmt.Fprintf(out, "   💡 Fix: %s\n", issue.Suggestion)
 			}
-			fmt.Println()
+			fmt.Fprintln(out)
 		}
 	} else {
-		fmt.Println("✅ No validation issues found")
-		fmt.Println()
+		fmt.Fprintln(out, "✅ No validation issues found")
+		fmt.Fprintln(out)
 	}
 
 	if len(result.EnvFiles) > 0 {
-		fmt.Println("🌍 Environment Files:")
+		fmt.Fprintln(out, "🌍 Environment Files:")
 		for _, envFile := range result.EnvFiles {
 			scope := "command-specific"
 			if envFile.Global {
@@ -590,47 +654,47 @@ func PrintConfigReport(result ConfigReport) {
 			}
 			switch {
 			case envFile.Exists:
-				fmt.Printf("   ✅ %s (%s)\n", envFile.Path, scope)
+				fmt.Fprintf(out, "   ✅ %s (%s)\n", envFile.Path, scope)
 			case envFile.Optional:
-				fmt.Printf("   ➖ %s (%s) - missing, marked optional\n", envFile.Path, scope)
+				fmt.Fprintf(out, "   ➖ %s (%s) - missing, marked optional\n", envFile.Path, scope)
 			default:
-				fmt.Printf("   ❌ %s (%s) - missing\n", envFile.Path, scope)
+				fmt.Fprintf(out, "   ❌ %s (%s) - missing\n", envFile.Path, scope)
 			}
 		}
-		fmt.Println()
+		fmt.Fprintln(out)
 	}
 
 	if len(result.ImportFiles) > 0 {
-		fmt.Println("📥 Import Files:")
+		fmt.Fprintln(out, "📥 Import Files:")
 		for _, importFile := range result.ImportFiles {
 			status := "required"
 			if importFile.Optional {
 				status = "optional"
 			}
 			if importFile.Exists {
-				fmt.Printf("   ✅ %s (%s, command: %s)\n", importFile.Path, status, importFile.Command)
+				fmt.Fprintf(out, "   ✅ %s (%s, command: %s)\n", importFile.Path, status, importFile.Command)
 			} else if importFile.Optional {
-				fmt.Printf("   ⚠️  %s (%s, command: %s) - missing but OK\n", importFile.Path, status, importFile.Command)
+				fmt.Fprintf(out, "   ⚠️  %s (%s, command: %s) - missing but OK\n", importFile.Path, status, importFile.Command)
 			} else {
-				fmt.Printf("   ❌ %s (%s, command: %s) - missing\n", importFile.Path, status, importFile.Command)
+				fmt.Fprintf(out, "   ❌ %s (%s, command: %s) - missing\n", importFile.Path, status, importFile.Command)
 			}
 		}
-		fmt.Println()
+		fmt.Fprintln(out)
 	}
 
 	if len(result.Recommendations) > 0 {
-		fmt.Println("💡 Recommendations:")
+		fmt.Fprintln(out, "💡 Recommendations:")
 		for i, rec := range result.Recommendations {
-			fmt.Printf("%d. %s\n", i+1, rec)
+			fmt.Fprintf(out, "%d. %s\n", i+1, rec)
 		}
-		fmt.Println()
+		fmt.Fprintln(out)
 	}
 
 	if result.ValidationResult.HasError {
-		fmt.Println("❌ Configuration has errors that need to be fixed")
+		fmt.Fprintln(out, "❌ Configuration has errors that need to be fixed")
 	} else if len(result.ValidationResult.Issues) > 0 {
-		fmt.Println("⚠️  Configuration has warnings but should work")
+		fmt.Fprintln(out, "⚠️  Configuration has warnings but should work")
 	} else {
-		fmt.Println("✅ Configuration looks great!")
+		fmt.Fprintln(out, "✅ Configuration looks great!")
 	}
 }

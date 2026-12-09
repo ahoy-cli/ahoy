@@ -17,3 +17,16 @@
   [ "${#lines[@]}" -eq 1 ]
   [ "${lines[0]}" == "something" ]
 }
+
+@test "An empty entrypoint falls back to the default instead of crashing" {
+  cat > "$BATS_TEST_TMPDIR/.ahoy.yml" <<'YAML'
+ahoyapi: v2
+entrypoint: []
+commands:
+  hello:
+    cmd: echo "hello $1"
+YAML
+  run ./ahoy -f "$BATS_TEST_TMPDIR/.ahoy.yml" hello world
+  [ "$status" -eq 0 ]
+  [ "$output" = "hello world" ]
+}
