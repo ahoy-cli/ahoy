@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"text/template"
@@ -321,7 +322,7 @@ func (s *appState) getEnvironmentVars(envFile EnvFile, baseDir string) []string 
 	}
 
 	lines := strings.Split(string(env), "\n")
-	for _, line := range lines {
+	for i, line := range lines {
 		line = strings.TrimSpace(line)
 
 		// Ignore empty lines and comments (lines starting with '#').
@@ -329,9 +330,11 @@ func (s *appState) getEnvironmentVars(envFile EnvFile, baseDir string) []string 
 			continue
 		}
 		// Warn on lines that don't contain '=' - common culprit is shell
-		// `export KEY=VALUE` syntax, which is not supported here.
+		// `export KEY=VALUE` syntax, which is not supported here. The
+		// warning gives the line number, not the line: the path comes from
+		// the config, so the file could be a private key or other secret.
 		if !strings.Contains(line, "=") {
-			s.logger(logLevelWarn, "ignoring malformed line in env file '"+sanitiseLogValue(resolvedPath)+"' (expected KEY=VALUE, got: "+sanitiseLogValue(line)+")")
+			s.logger(logLevelWarn, "ignoring line "+strconv.Itoa(i+1)+" of env file '"+sanitiseLogValue(resolvedPath)+"': expected KEY=VALUE.")
 			continue
 		}
 		envVars = append(envVars, line)
@@ -339,19 +342,20 @@ func (s *appState) getEnvironmentVars(envFile EnvFile, baseDir string) []string 
 	return envVars
 }
 
+// readEnvFiles returns the KEY=VALUE lines of each env file in order.
+func (s *appState) readEnvFiles(envFiles []EnvFile) []string {
+	var envVars []string
+	for _, envFile := range envFiles {
+		envVars = append(envVars, s.getEnvironmentVars(envFile, s.srcDir)...)
+	}
+	return envVars
+}
+
 func (s *appState) getCommands(config Config) []*cobra.Command {
 	exportCmds := []*cobra.Command{}
-	envVars := []string{}
-
-	// Get environment variables from all 'global' environment variable files, if any are defined.
-	if len(config.Env) > 0 {
-		for _, envFile := range config.Env {
-			vars := s.getEnvironmentVars(envFile, s.srcDir)
-			if vars != nil {
-				envVars = append(envVars, vars...)
-			}
-		}
-	}
+	// Env files are read when a command runs, not here, so listing or
+	// inspecting commands never opens the files a config points at.
+	globalEnv := config.Env
 
 	var keys []string
 	for k := range config.Commands {
@@ -467,20 +471,10 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				}
 				cmdItems = append(cmdEntrypoint, cmdArgs...)
 
-				// Collect environment variables.
-				cmdEnvVars := append([]string{}, envVars...)
-
-				// If defined, include any command-level environment variables.
-				// Note that this will intentionally override any conflicting variables
-				// defined in the 'global' env file.
-				if len(cmdEnv) > 0 {
-					for _, envFile := range cmdEnv {
-						vars := s.getEnvironmentVars(envFile, s.srcDir)
-						if vars != nil {
-							cmdEnvVars = append(cmdEnvVars, vars...)
-						}
-					}
-				}
+				// Collect environment variables. Command-level files come after
+				// the global ones, so they override any conflicting variables.
+				cmdEnvVars := s.readEnvFiles(globalEnv)
+				cmdEnvVars = append(cmdEnvVars, s.readEnvFiles(cmdEnv)...)
 
 				// Inject ahoy-specific environment variables so subprocesses can
 				// identify the running binary and the invoked command name.
