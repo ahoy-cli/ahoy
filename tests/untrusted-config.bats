@@ -188,3 +188,47 @@ EOF2
   [[ "$output" != *$'\e'* ]]
   [[ "$output" == *'===> Ahoy quiet from'*'\x1b[2J'* ]]
 }
+
+@test "Inspecting a config doesn't read its env files" {
+  # A line without '=' would be warned about if the file were read.
+  printf 'SECRET-KEY-MATERIAL\n' > "$BATS_TEST_TMPDIR/secret"
+  cat > "$config" <<'EOF2'
+ahoyapi: v2
+env: [secret, missing.env]
+commands:
+  build:
+    env: [secret]
+    cmd: echo built
+  tools:
+    imports: [tools.ahoy.yml]
+EOF2
+  cat > "$BATS_TEST_TMPDIR/tools.ahoy.yml" <<'EOF2'
+ahoyapi: v2
+env: [secret]
+commands:
+  lint:
+    cmd: echo linted
+EOF2
+  for args in "" "help" "help build" "tools" "config validate" "__complete b"; do
+    run ./ahoy -f "$config" $args
+    [[ "$output" != *"SECRET-KEY-MATERIAL"* ]]
+    [[ "$output" != *"of env file"* ]]
+    [[ "$output" != *"not found, continuing"* ]]
+  done
+}
+
+@test "A malformed env file line is reported by number, not content" {
+  printf 'GOOD=1\nSECRET-KEY-MATERIAL\n' > "$BATS_TEST_TMPDIR/secret"
+  cat > "$config" <<'EOF2'
+ahoyapi: v2
+env: [secret]
+commands:
+  build:
+    cmd: echo "GOOD=[$GOOD]"
+EOF2
+  run ./ahoy -f "$config" build
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"SECRET-KEY-MATERIAL"* ]]
+  [[ "$output" == *"ignoring line 2 of env file"*"expected KEY=VALUE"* ]]
+  [[ "$output" == *"GOOD=[1]"* ]]
+}
