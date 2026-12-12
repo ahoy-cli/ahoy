@@ -30,3 +30,15 @@ YAML
   [ "$status" -eq 0 ]
   [ "$output" = "hello world" ]
 }
+
+@test "A wrapper entrypoint passes the name and arguments through intact" {
+  run ./ahoy -f testdata/entrypoint-prefix.ahoy.yml show-args "two words" '$HOME' --flag
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '[%s]\n' show-args "two words" '$HOME' --flag test1)" ]
+}
+
+@test "A wrapper entrypoint with -e stops at the first failing line" {
+  run ./ahoy -f testdata/entrypoint-prefix.ahoy.yml stop-on-failure
+  [ "$status" -ne 0 ]
+  [ "$output" = "" ]
+}
