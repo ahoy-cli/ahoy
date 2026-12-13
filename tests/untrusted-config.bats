@@ -232,3 +232,22 @@ EOF2
   [[ "$output" == *"ignoring line 2 of env file"*"expected KEY=VALUE"* ]]
   [[ "$output" == *"GOOD=[1]"* ]]
 }
+
+@test "An imported command named help still runs under its group" {
+  cat > "$config" <<'EOF2'
+ahoyapi: v2
+commands:
+  my:
+    usage: Custom commands for this project. See `ahoy my help`.
+    imports: [custom.ahoy.yml]
+EOF2
+  cat > "$BATS_TEST_TMPDIR/custom.ahoy.yml" <<'EOF2'
+ahoyapi: v2
+commands:
+  help:
+    cmd: echo "Custom Ahoy commands"
+EOF2
+  run ./ahoy -f "$config" my help
+  [ "$status" -eq 0 ]
+  [ "$output" = "Custom Ahoy commands" ]
+}

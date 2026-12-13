@@ -1,15 +1,20 @@
 ahoyapi: v2
+# The wrapper shape drevops and Vortex projects use: set up the environment,
+# then run the command in a fresh bash with its name as $0.
 entrypoint:
-  - "bash"
-  - "-c"
+  - bash
+  - -c
+  - -e
   - |
-      source ./config.sh
-      bash -c "$0" "$@"
+    source ./config.sh
+    bash -e -c "$0" "$@"
   - '{{cmd}}'
   - '{{name}}'
 
 commands:
-  echo-test:
+  show-args:
+    cmd: printf '[%s]\n' "$0" "$@" "$TEST1"
+  stop-on-failure:
     cmd: |
-      ls "$@"
-      echo $TEST1
+      false
+      echo "not reached"
