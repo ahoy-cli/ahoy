@@ -190,7 +190,8 @@ release:
     name: ahoy
   draft: true
   replace_existing_draft: true
-  mode: append
+  # Keep the notes of a release published by hand before the tag build.
+  mode: keep-existing
   prerelease: auto
   target_commitish: "{{ .Commit }}"
   # Upload extra files (individual binaries) - maintaining existing naming convention
