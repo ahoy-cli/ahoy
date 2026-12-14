@@ -97,3 +97,54 @@ func pidExists(t *testing.T, pid int) bool {
 	t.Fatalf("check process %d: %v", pid, err)
 	return false
 }
+
+// SIGTERM sent to ahoy alone, as kill or a CI timeout sends it, is passed on
+// to the command, and ahoy waits for the command's trap to finish.
+func TestSigtermIsPassedToTheCommand(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".ahoy.yml", `ahoyapi: v2
+commands:
+  serve:
+    cmd: |
+      trap 'kill $!; sleep 0.2; echo "cleaned up" > cleaned; exit 3' TERM
+      touch ready
+      sleep 30 & wait
+`)
+
+	cmd := exec.Command(ahoyBin, "serve")
+	cmd.Dir = dir
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+
+	waitForFile(t, filepath.Join(dir, "ready"))
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	err := cmd.Wait()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("want ahoy to fail with the trap's exit code, got %v", err)
+	}
+	status := exitErr.Sys().(syscall.WaitStatus)
+	if status.Signaled() {
+		t.Fatalf("ahoy was killed by %v instead of waiting for the command", status.Signal())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cleaned")); err != nil {
+		t.Errorf("trap didn't finish before ahoy exited: %v", err)
+	}
+}
+
+// waitForFile waits until path exists.
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(commandTimeout)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", path)
+}

@@ -518,7 +518,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 					}
 				}
 				command.Env = mergedEnv
-				if err := command.Run(); err != nil {
+				if err := runCommand(command); err != nil {
 					fmt.Fprintln(os.Stderr)
 					return err
 				}

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -222,4 +223,120 @@ commands:
 			ht.Fatalf("through ahoy %q, directly %q", viaAhoy, direct)
 		}
 	}, options(t)...)
+}
+
+// Ctrl+C reaches a command through ahoy, and ahoy waits for the command's
+// trap to finish rather than exiting under it (issue #95).
+func TestCtrlCWaitsForTheCommandsTrap(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".ahoy.yml", `ahoyapi: v2
+commands:
+  serve:
+    cmd: |
+      trap 'kill $!; sleep 0.2; echo "cleaned up"; exit 3' INT
+      echo ready
+      sleep 30 & wait
+`)
+
+	term := startTerminal(t, dir, 24, 80, ahoyBin, "serve")
+	term.waitFor(t, "ready")
+	if _, err := term.ptmx.Write([]byte{0x03}); err != nil {
+		t.Fatal(err)
+	}
+	out := string(term.wait(t))
+	status := term.cmd.ProcessState.Sys().(syscall.WaitStatus)
+	if status.Signaled() {
+		t.Fatalf("ahoy was killed by %v before the trap finished, output %q", status.Signal(), out)
+	}
+	if status.ExitStatus() == 0 {
+		t.Errorf("ahoy exited 0, want the trap's failure, output %q", out)
+	}
+	if !strings.Contains(out, "cleaned up") {
+		t.Errorf("trap didn't finish, output %q", out)
+	}
+}
+
+// When Ctrl+C kills a command, ahoy is killed by SIGINT too, as the command
+// is when run directly, so a shell loop that calls ahoy stops.
+func TestCtrlCKillsAhoyLikeTheCommand(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".ahoy.yml", `ahoyapi: v2
+commands:
+  serve:
+    cmd: |
+      echo ready
+      sleep 30
+`)
+
+	term := startTerminal(t, dir, 24, 80, ahoyBin, "serve")
+	term.waitFor(t, "ready")
+	if _, err := term.ptmx.Write([]byte{0x03}); err != nil {
+		t.Fatal(err)
+	}
+	out := string(term.wait(t))
+	status := term.cmd.ProcessState.Sys().(syscall.WaitStatus)
+	if !status.Signaled() || status.Signal() != syscall.SIGINT {
+		t.Errorf("ahoy exited with %v, want killed by SIGINT, output %q", term.cmd.ProcessState, out)
+	}
+}
+
+// Ctrl+\ reaches a command's trap through ahoy, as Ctrl+C does, and ahoy
+// doesn't print the Go stack dump it would by default.
+func TestCtrlBackslashWaitsForTheCommandsTrap(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".ahoy.yml", `ahoyapi: v2
+commands:
+  serve:
+    cmd: |
+      trap 'kill $!; sleep 0.2; echo "cleaned up"; exit 0' QUIT
+      echo ready
+      sleep 30 & wait
+`)
+
+	term := startTerminal(t, dir, 24, 80, ahoyBin, "serve")
+	term.waitFor(t, "ready")
+	if _, err := term.ptmx.Write([]byte{0x1c}); err != nil {
+		t.Fatal(err)
+	}
+	out := string(term.wait(t))
+	if code := term.cmd.ProcessState.ExitCode(); code != 0 {
+		t.Errorf("ahoy exited %d, want 0 from the trap, output %q", code, out)
+	}
+	if !strings.Contains(out, "cleaned up") {
+		t.Errorf("trap didn't finish, output %q", out)
+	}
+	if strings.Contains(out, "goroutine") {
+		t.Errorf("ahoy printed a stack dump, output %q", out)
+	}
+}
+
+// A command that runs ahoy again, as configs often do to reuse a command,
+// still gets to clean up on Ctrl+C. Every ahoy in the chain waits for the one
+// it started.
+func TestCtrlCWaitsThroughNestedAhoy(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".ahoy.yml", `ahoyapi: v2
+commands:
+  up:
+    cmd: '"`+ahoyBin+`" serve'
+  serve:
+    cmd: |
+      trap 'kill $!; sleep 0.2; echo "cleaned up"; exit 3' INT
+      echo ready
+      sleep 30 & wait
+`)
+
+	term := startTerminal(t, dir, 24, 80, ahoyBin, "up")
+	term.waitFor(t, "ready")
+	if _, err := term.ptmx.Write([]byte{0x03}); err != nil {
+		t.Fatal(err)
+	}
+	out := string(term.wait(t))
+	status := term.cmd.ProcessState.Sys().(syscall.WaitStatus)
+	if status.Signaled() {
+		t.Fatalf("ahoy was killed by %v before the trap finished, output %q", status.Signal(), out)
+	}
+	if !strings.Contains(out, "cleaned up") {
+		t.Errorf("trap didn't finish, output %q", out)
+	}
 }
