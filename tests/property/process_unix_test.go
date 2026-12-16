@@ -147,7 +147,7 @@ func TestIgnoredSigintIsInherited(t *testing.T) {
 	writeFile(t, dir, ".ahoy.yml", `ahoyapi: v2
 commands:
   show:
-    cmd: trap -p INT
+    cmd: kill -INT $$; echo survived
 `)
 
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
@@ -159,8 +159,8 @@ commands:
 	if err != nil {
 		t.Fatalf("ahoy failed: %v, output %q", err, out)
 	}
-	if !strings.Contains(string(out), "trap -- '' SIGINT") {
-		t.Errorf("command didn't inherit the ignored SIGINT, trap -p INT printed %q", out)
+	if !strings.Contains(string(out), "survived") {
+		t.Errorf("command was killed by a SIGINT it should ignore, output %q", out)
 	}
 }
 
