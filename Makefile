@@ -67,7 +67,7 @@ lint:
 	golangci-lint run
 
 test: fmtcheck staticcheck vet
-	go test ./*.go $(TESTARGS)
+	go test . $(TESTARGS)
 
 version:
 	@echo $(VERSION)

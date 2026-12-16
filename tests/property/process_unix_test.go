@@ -3,6 +3,7 @@
 package property
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -96,4 +97,82 @@ func pidExists(t *testing.T, pid int) bool {
 	}
 	t.Fatalf("check process %d: %v", pid, err)
 	return false
+}
+
+// SIGTERM sent to ahoy alone, as kill or a CI timeout sends it, is passed on
+// to the command, and ahoy waits for the command's trap to finish.
+func TestSigtermIsPassedToTheCommand(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".ahoy.yml", `ahoyapi: v2
+commands:
+  serve:
+    cmd: |
+      trap 'kill $!; sleep 0.2; echo "cleaned up" > cleaned; exit 3' TERM
+      touch ready
+      sleep 30 & wait
+`)
+
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ahoyBin, "serve")
+	killProcessGroupOnCancel(cmd)
+	cmd.Dir = dir
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	waitForFile(t, filepath.Join(dir, "ready"))
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	err := cmd.Wait()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("want ahoy to fail with the trap's exit code, got %v", err)
+	}
+	status := exitErr.Sys().(syscall.WaitStatus)
+	if status.Signaled() {
+		t.Fatalf("ahoy was killed by %v instead of waiting for the command", status.Signal())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cleaned")); err != nil {
+		t.Errorf("trap didn't finish before ahoy exited: %v", err)
+	}
+}
+
+// A SIGINT that ahoy's parent ignores, as bash does for a background job in a
+// script, stays ignored for the command, as it does when the command runs
+// directly.
+func TestIgnoredSigintIsInherited(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".ahoy.yml", `ahoyapi: v2
+commands:
+  show:
+    cmd: kill -INT $$; echo survived
+`)
+
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", "-c", `trap '' INT; exec "$0" show`, ahoyBin)
+	killProcessGroupOnCancel(cmd)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("ahoy failed: %v, output %q", err, out)
+	}
+	if !strings.Contains(string(out), "survived") {
+		t.Errorf("command was killed by a SIGINT it should ignore, output %q", out)
+	}
+}
+
+// waitForFile waits until path exists.
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(commandTimeout)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", path)
 }
