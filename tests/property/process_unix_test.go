@@ -3,6 +3,7 @@
 package property
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -111,12 +112,14 @@ commands:
       sleep 30 & wait
 `)
 
-	cmd := exec.Command(ahoyBin, "serve")
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ahoyBin, "serve")
+	killProcessGroupOnCancel(cmd)
 	cmd.Dir = dir
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
 
 	waitForFile(t, filepath.Join(dir, "ready"))
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -133,6 +136,31 @@ commands:
 	}
 	if _, err := os.Stat(filepath.Join(dir, "cleaned")); err != nil {
 		t.Errorf("trap didn't finish before ahoy exited: %v", err)
+	}
+}
+
+// A SIGINT that ahoy's parent ignores, as bash does for a background job in a
+// script, stays ignored for the command, as it does when the command runs
+// directly.
+func TestIgnoredSigintIsInherited(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ".ahoy.yml", `ahoyapi: v2
+commands:
+  show:
+    cmd: trap -p INT
+`)
+
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", "-c", `trap '' INT; exec "$0" show`, ahoyBin)
+	killProcessGroupOnCancel(cmd)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("ahoy failed: %v, output %q", err, out)
+	}
+	if !strings.Contains(string(out), "trap -- '' SIGINT") {
+		t.Errorf("command didn't inherit the ignored SIGINT, trap -p INT printed %q", out)
 	}
 }
 

@@ -41,7 +41,13 @@ func TestSignalHelper(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "ready"), nil, 0o600); err != nil {
 			os.Exit(2)
 		}
-		<-interrupts
+		// Give up after a while, so a test that fails before sending the
+		// interrupt doesn't leave this process running.
+		select {
+		case <-interrupts:
+		case <-time.After(30 * time.Second):
+			os.Exit(3)
+		}
 		time.Sleep(200 * time.Millisecond)
 		if err := os.WriteFile(filepath.Join(dir, "cleaned"), nil, 0o600); err != nil {
 			os.Exit(2)

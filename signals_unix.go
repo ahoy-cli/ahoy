@@ -17,8 +17,15 @@ import (
 // the command handle them. SIGTERM is usually sent to Ahoy alone, such as by
 // kill or a CI timeout, so it is passed on.
 func runCommand(command *exec.Cmd) error {
+	caught := []os.Signal{syscall.SIGQUIT, syscall.SIGTERM}
+	// A SIGINT ignored by Ahoy's parent, as bash does for a background job in
+	// a script, stays ignored so the command inherits it. Catching it would
+	// give the command the default action instead.
+	if !signal.Ignored(syscall.SIGINT) {
+		caught = append(caught, syscall.SIGINT)
+	}
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM)
+	signal.Notify(signals, caught...)
 	defer signal.Stop(signals)
 
 	if err := command.Start(); err != nil {
