@@ -4,5 +4,5 @@ github.com/ebitengine/purego v0.12.0-alpha.1.0.20261015130536-d456b1bb95e8 h1:l5
 github.com/ebitengine/purego v0.12.0-alpha.1.0.20261015130536-d456b1bb95e8/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=
 golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
-hegel.dev/go/hegel v0.10.4 h1:tPihH/lBXNDEGqGLTSXgzV+3HHyxT6BAvq8uh4RCH/c=
-hegel.dev/go/hegel v0.10.4/go.mod h1:32oDGA+F4vXA9fLQ/IoyZGIKir8JWjop3fcb6LNs2t4=
+hegel.dev/go/hegel v0.11.1 h1:AZf8t6HE1+SVY12x7kIW39ygH3n/vT7jnT5GO4k/+O8=
+hegel.dev/go/hegel v0.11.1/go.mod h1:xdph8WaOn+lLsWN0niXDviWSSl2Q2Q9m7PaZTm8heE4=
