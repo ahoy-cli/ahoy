@@ -10,20 +10,44 @@ permissions:
   contents: read
 
 jobs:
+  # Picks the versions to build. v3 always runs, because its builds are required
+  # checks. v2 rarely changes, so it only runs when v2/ or this workflow does.
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.pick.outputs.versions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Pick versions
+        id: pick
+        env:
+          # A pull request is checked out as a merge commit, whose first parent
+          # is the target branch. A push is compared with what it replaced.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          changed=$(git diff --name-only "$BASE" HEAD -- v2 .github/workflows/build_and_test.yml)
+          if [ -n "$changed" ]; then
+            versions='["v3", "v2"]'
+          else
+            versions='["v3"]'
+          fi
+          echo "Building $versions"
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: versions
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        version: [v3, v2]
-        include:
-          - version: v3
-            directory: .
-          - version: v2
-            directory: ./v2
+        version: ${{ fromJSON(needs.versions.outputs.versions) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: ${{ matrix.directory }}
+        working-directory: ${{ matrix.version == 'v2' && './v2' || '.' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,7 +131,7 @@ jobs:
         with:
           version: v2.12.2
           # Lint whichever module this matrix leg targets (v3 root or ./v2).
-          working-directory: ${{ matrix.directory }}
+          working-directory: ${{ matrix.version == 'v2' && './v2' || '.' }}
 
       - name: Run unit tests (Linux/macOS)
         if: runner.os != 'Windows'
