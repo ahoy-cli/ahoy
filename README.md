@@ -142,6 +142,31 @@ No changes to your `.ahoy.yml` files are required - just replace the binary. All
 
 The one behavioural change: `ahoy init` and `ahoy config init` create exactly the same configuration file, but `ahoy init` now also prints a deprecation notice pointing you at `ahoy config init`.
 
+## Per-command working directory
+
+By default a command runs from the directory containing the main Ahoy
+configuration file, even if Ahoy is called from a subdirectory. Set the
+optional `dir` field on an executable command to run it elsewhere:
+
+```yaml
+ahoyapi: v2
+commands:
+  frontend:
+    dir: ./frontend
+    cmd: npm run build
+  backend:
+    dir: ./api
+    cmd: composer test
+```
+
+Relative directories are resolved from the main configuration's directory,
+including for imported commands. Absolute paths and home-relative paths
+(such as `~/project`) are also supported. Omitting `dir` or setting it to an
+empty string preserves the default. A missing directory causes command
+execution to fail rather than fall back to the project root. The `dir` field
+does not change how imports or environment files are resolved. Older Ahoy
+versions without support for this field may silently ignore it.
+
 ## Documentation
 
 Full documentation lives at **[ahoy-cli.github.io](https://ahoy-cli.github.io/)**:

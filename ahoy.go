@@ -38,6 +38,7 @@ type Command struct {
 	Description string   `yaml:"description"`
 	Usage       string   `yaml:"usage"`
 	Cmd         string   `yaml:"cmd"`
+	Dir         string   `yaml:"dir"`
 	Env         EnvFiles `yaml:"env"`
 	Hide        bool     `yaml:"hide"`
 	Optional    bool     `yaml:"optional"`
@@ -433,6 +434,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 		if cmd.Cmd != "" {
 			// Capture variables for the closure.
 			cmdString := cmd.Cmd
+			cmdDir := cmd.Dir
 			cmdEnv := cmd.Env
 			cmdName := name
 
@@ -497,6 +499,10 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				// background context would add ceremony without behaviour.
 				command := exec.Command(cmdItems[0], cmdItems[1:]...) //nolint:gosec,noctx // Running user-defined commands to completion is ahoy's core function.
 				command.Dir = s.srcDir
+				if cmdDir != "" {
+					// Keep the base consistent with imports, including imported commands.
+					command.Dir = expandPath(cmdDir, s.srcDir)
+				}
 				command.Stdout = os.Stdout
 				command.Stdin = os.Stdin
 				command.Stderr = os.Stderr
