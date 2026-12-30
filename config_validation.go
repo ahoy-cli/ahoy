@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -151,8 +152,15 @@ func compareVersions(v1, v2 string) int {
 	return 0
 }
 
-// ValidateConfig performs comprehensive validation of an Ahoy configuration.
+// ValidateConfig performs comprehensive validation of an Ahoy configuration
+// and the files it imports.
 func ValidateConfig(config Config, configFile string) ValidationResult {
+	return validateConfigSet(loadConfigSet(config, configFile))
+}
+
+// validateConfigSet validates a config that has been loaded with its imports.
+func validateConfigSet(set configSet) ValidationResult {
+	config, configFile := set.sources[0].config, set.mainFile
 	result := ValidationResult{
 		Issues: []ValidationIssue{},
 	}
@@ -170,12 +178,10 @@ func ValidateConfig(config Config, configFile string) ValidationResult {
 		result.HasError = true
 	}
 
-	result.Issues = append(result.Issues, validateFeatures(config, configFile, currentVersion)...)
-
-	for cmdName, cmd := range config.Commands {
-		result.Issues = append(result.Issues, validateCommandNames(cmdName, cmd, configFile)...)
-		result.Issues = append(result.Issues, validateCommand(cmdName, cmd, configFile, currentVersion)...)
+	for _, source := range set.sources {
+		result.Issues = append(result.Issues, validateSource(source, set, currentVersion)...)
 	}
+	result.Issues = append(result.Issues, set.issues...)
 
 	for _, issue := range result.Issues {
 		if issue.Severity == severityError {
@@ -185,6 +191,31 @@ func ValidateConfig(config Config, configFile string) ValidationResult {
 	}
 
 	return result
+}
+
+// validateSource validates the settings and commands of one config in a set.
+func validateSource(source configSource, set configSet, currentVersion string) []ValidationIssue {
+	// Paths in an imported file start from the main config's directory, so
+	// every check gets the main file. The issues are then given the file they
+	// are really in.
+	issues := validateFeatures(source.config, set.mainFile, currentVersion)
+	for _, cmdName := range sortedCommandNames(source.config) {
+		cmd := source.config.Commands[cmdName]
+		issues = append(issues, validateCommandNames(cmdName, cmd, set.mainFile)...)
+		issues = append(issues, validateCommand(cmdName, cmd, set.mainFile, currentVersion)...)
+	}
+	if source.importPath == "" {
+		return issues
+	}
+
+	// Reserved names only apply to top-level commands.
+	issues = slices.DeleteFunc(issues, func(issue ValidationIssue) bool {
+		return issue.Type == issueTypeReservedName
+	})
+	for i := range issues {
+		issues[i].File = source.importPath
+	}
+	return issues
 }
 
 // validateFeatures checks for features that may not be supported in the current version.
@@ -481,6 +512,9 @@ type EnvFileStatus struct {
 	Exists   bool
 	Global   bool
 	Optional bool
+	// ImportedFrom is the imported file that lists it, or empty for the main
+	// config.
+	ImportedFrom string
 }
 
 // ImportFileStatus represents the status of an import file.
@@ -489,6 +523,9 @@ type ImportFileStatus struct {
 	Exists   bool
 	Optional bool
 	Command  string
+	// ImportedFrom is the imported file that lists it, or empty for the main
+	// config.
+	ImportedFrom string
 }
 
 // RunConfigValidate performs comprehensive diagnostics on the Ahoy configuration.
@@ -518,9 +555,18 @@ func RunConfigValidate(configFile string) ConfigReport {
 	result.ConfigValid = true
 	result.APIVersion = config.AhoyAPI
 
-	result.ValidationResult = ValidateConfig(config, configFile)
-	result.EnvFiles = checkEnvironmentFiles(config, configFile)
-	result.ImportFiles = checkImportFiles(config, configFile)
+	set := loadConfigSet(config, configFile)
+	result.ValidationResult = validateConfigSet(set)
+	for _, source := range set.sources {
+		for _, envFile := range checkEnvironmentFiles(source.config, configFile) {
+			envFile.ImportedFrom = source.importPath
+			result.EnvFiles = append(result.EnvFiles, envFile)
+		}
+		for _, importFile := range checkImportFiles(source.config, configFile) {
+			importFile.ImportedFrom = source.importPath
+			result.ImportFiles = append(result.ImportFiles, importFile)
+		}
+	}
 	result.Recommendations = generateRecommendations(result)
 
 	return result
@@ -559,8 +605,8 @@ func checkEnvironmentFiles(config Config, configFile string) []EnvFileStatus {
 		})
 	}
 
-	for _, cmd := range config.Commands {
-		for _, envFile := range cmd.Env {
+	for _, cmdName := range sortedCommandNames(config) {
+		for _, envFile := range config.Commands[cmdName].Env {
 			fullPath := expandPath(envFile.Path, configDir)
 			envFiles = append(envFiles, EnvFileStatus{
 				Path:     envFile.Path,
@@ -579,7 +625,8 @@ func checkImportFiles(config Config, configFile string) []ImportFileStatus {
 	var importFiles []ImportFileStatus
 	configDir := filepath.Dir(configFile)
 
-	for cmdName, cmd := range config.Commands {
+	for _, cmdName := range sortedCommandNames(config) {
+		cmd := config.Commands[cmdName]
 		for _, importPath := range cmd.Imports {
 			fullPath := expandPath(importPath, configDir)
 			importFiles = append(importFiles, ImportFileStatus{
@@ -634,6 +681,15 @@ func generateRecommendations(result ConfigReport) []string {
 	}
 
 	return recommendations
+}
+
+// inImportedFile returns " in <file>" for the report when file is an imported
+// one, and nothing when it is the main config.
+func inImportedFile(file, mainFile string) string {
+	if file == mainFile {
+		return ""
+	}
+	return " in " + file
 }
 
 // PrintConfigReport prints a comprehensive diagnostic report to stdout.
@@ -693,7 +749,7 @@ func PrintConfigReport(result ConfigReport) {
 			}
 
 			if issue.Field != "" {
-				fmt.Fprintf(out, "   📍 Location: %s\n", issue.Field)
+				fmt.Fprintf(out, "   📍 Location: %s%s\n", issue.Field, inImportedFile(issue.File, result.ConfigFile))
 			}
 			if issue.RequiredVersion != "" {
 				fmt.Fprintf(out, "   📦 Required Version: %s (current: %s)\n", issue.RequiredVersion, issue.CurrentVersion)
@@ -715,6 +771,7 @@ func PrintConfigReport(result ConfigReport) {
 			if envFile.Global {
 				scope = "global"
 			}
+			scope += inImportedFile(envFile.ImportedFrom, "")
 			switch {
 			case envFile.Exists:
 				fmt.Fprintf(out, "   ✅ %s (%s)\n", envFile.Path, scope)
@@ -734,12 +791,13 @@ func PrintConfigReport(result ConfigReport) {
 			if importFile.Optional {
 				status = "optional"
 			}
+			command := importFile.Command + inImportedFile(importFile.ImportedFrom, "")
 			if importFile.Exists {
-				fmt.Fprintf(out, "   ✅ %s (%s, command: %s)\n", importFile.Path, status, importFile.Command)
+				fmt.Fprintf(out, "   ✅ %s (%s, command: %s)\n", importFile.Path, status, command)
 			} else if importFile.Optional {
-				fmt.Fprintf(out, "   ⚠️  %s (%s, command: %s) - missing but OK\n", importFile.Path, status, importFile.Command)
+				fmt.Fprintf(out, "   ⚠️  %s (%s, command: %s) - missing but OK\n", importFile.Path, status, command)
 			} else {
-				fmt.Fprintf(out, "   ❌ %s (%s, command: %s) - missing\n", importFile.Path, status, importFile.Command)
+				fmt.Fprintf(out, "   ❌ %s (%s, command: %s) - missing\n", importFile.Path, status, command)
 			}
 		}
 		fmt.Fprintln(out)
