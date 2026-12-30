@@ -171,7 +171,8 @@ versions without support for this field may silently ignore it.
 A relative `entrypoint` executable, such as `./scripts/run.sh`, is still found
 from the main configuration's directory. `dir` has no effect on a command that
 only has `imports`, so set it on the imported commands. `ahoy config validate`
-warns about this, and about directories that don't exist.
+warns about this, and about directories that don't exist. It only checks the
+main configuration file, not the files it imports.
 
 ### Using the directory Ahoy was called from
 

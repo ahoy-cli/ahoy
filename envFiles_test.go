@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -333,5 +334,26 @@ commands:
 	}
 	if cmd2.Env[1].Path != ".env.array2" || !cmd2.Env[1].Optional {
 		t.Errorf("Expected optional '.env.array2', got %+v", cmd2.Env[1])
+	}
+}
+
+func TestMergeEnv(t *testing.T) {
+	overrides := []string{"AHOY_CWD=web", "Path=from-file"}
+	inherited := []string{"ahoy_cwd=stale", "AHOY_CWD=older", "PATH=/bin", "HOME=/home/me", "=C:=C:\\work"}
+	tests := []struct {
+		name       string
+		ignoreCase bool
+		want       []string
+	}{
+		{"case-sensitive", false, []string{"AHOY_CWD=web", "Path=from-file", "ahoy_cwd=stale", "PATH=/bin", "HOME=/home/me", "=C:=C:\\work"}},
+		{"ignoring case", true, []string{"AHOY_CWD=web", "Path=from-file", "HOME=/home/me", "=C:=C:\\work"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := mergeEnv(overrides, inherited, tt.ignoreCase)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("mergeEnv() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

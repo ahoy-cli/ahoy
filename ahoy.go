@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -352,6 +353,34 @@ func (s *appState) readEnvFiles(envFiles []EnvFile) []string {
 	return envVars
 }
 
+// mergeEnv adds the inherited KEY=VALUE entries to overrides, leaving out any
+// whose name overrides already sets. macOS getenv(3) returns the first match,
+// so overrides come first. Windows treats names that differ only in case as the
+// same variable, which ignoreCase allows for.
+func mergeEnv(overrides, inherited []string, ignoreCase bool) []string {
+	key := func(name string) string {
+		if ignoreCase {
+			return strings.ToUpper(name)
+		}
+		return name
+	}
+
+	overridden := make(map[string]bool, len(overrides))
+	for _, kv := range overrides {
+		if i := strings.Index(kv, "="); i > 0 {
+			overridden[key(kv[:i])] = true
+		}
+	}
+	merged := make([]string, len(overrides), len(overrides)+len(inherited))
+	copy(merged, overrides)
+	for _, kv := range inherited {
+		if i := strings.Index(kv, "="); i <= 0 || !overridden[key(kv[:i])] {
+			merged = append(merged, kv)
+		}
+	}
+	return merged
+}
+
 func (s *appState) getCommands(config Config) []*cobra.Command {
 	exportCmds := []*cobra.Command{}
 	// Env files are read when a command runs, not here, so listing or
@@ -513,24 +542,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				command.Stdout = os.Stdout
 				command.Stdin = os.Stdin
 				command.Stderr = os.Stderr
-				// Build the environment so cmdEnvVars always take precedence.
-				// macOS getenv(3) returns the first match, so we put cmdEnvVars
-				// first and append inherited entries only when their key is not
-				// already covered.
-				overridden := make(map[string]bool, len(cmdEnvVars))
-				for _, kv := range cmdEnvVars {
-					if i := strings.Index(kv, "="); i > 0 {
-						overridden[kv[:i]] = true
-					}
-				}
-				mergedEnv := make([]string, len(cmdEnvVars), len(cmdEnvVars)+len(command.Environ()))
-				copy(mergedEnv, cmdEnvVars)
-				for _, kv := range command.Environ() {
-					if i := strings.Index(kv, "="); i <= 0 || !overridden[kv[:i]] {
-						mergedEnv = append(mergedEnv, kv)
-					}
-				}
-				command.Env = mergedEnv
+				command.Env = mergeEnv(cmdEnvVars, command.Environ(), runtime.GOOS == "windows")
 				if err := runCommand(command); err != nil {
 					// A command that ran and failed reports its own error. One
 					// that never started has nothing else to explain it.
