@@ -420,10 +420,8 @@ func validateCommandDir(cmdName string, cmd Command, configFile, currentVersion 
 func validateImport(cmdName, importPath string, optional bool, configFile, currentVersion string) []ValidationIssue {
 	var issues []ValidationIssue
 
-	configDir := filepath.Dir(configFile)
-	fullPath := expandPath(importPath, configDir)
-
-	if fileExists(fullPath) {
+	// loadConfigSet reports a file that exists but can't be loaded.
+	if !importIsMissing(importPath, configFile) {
 		return issues
 	}
 
@@ -623,15 +621,13 @@ func checkEnvironmentFiles(config Config, configFile string) []EnvFileStatus {
 // checkImportFiles checks the status of all import files referenced in the config.
 func checkImportFiles(config Config, configFile string) []ImportFileStatus {
 	var importFiles []ImportFileStatus
-	configDir := filepath.Dir(configFile)
 
 	for _, cmdName := range sortedCommandNames(config) {
 		cmd := config.Commands[cmdName]
 		for _, importPath := range cmd.Imports {
-			fullPath := expandPath(importPath, configDir)
 			importFiles = append(importFiles, ImportFileStatus{
 				Path:     importPath,
-				Exists:   fileExists(fullPath),
+				Exists:   !importIsMissing(importPath, configFile),
 				Optional: cmd.Optional,
 				Command:  cmdName,
 			})

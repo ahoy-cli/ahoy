@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -22,6 +23,26 @@ func writeConfigs(t *testing.T, files map[string]string) string {
 		}
 	}
 	return filepath.Join(dir, ".ahoy.yml")
+}
+
+// checkIssues compares a report's issues, each written as "type file field",
+// with the ones a test expects.
+func checkIssues(t *testing.T, report ConfigReport, want []string, hasError bool) {
+	t.Helper()
+	var got []string
+	for _, issue := range report.ValidationResult.Issues {
+		file := issue.File
+		if file == report.ConfigFile {
+			file = ".ahoy.yml"
+		}
+		got = append(got, issue.Type+" "+file+" "+issue.Field)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("issues = %q, want %q", got, want)
+	}
+	if report.ValidationResult.HasError != hasError {
+		t.Errorf("HasError = %v, want %v", report.ValidationResult.HasError, hasError)
+	}
 }
 
 func TestValidationChecksImportedFiles(t *testing.T) {
@@ -77,6 +98,15 @@ func TestValidationChecksImportedFiles(t *testing.T) {
 			hasError: true,
 		},
 		{
+			name: "import that is a directory",
+			files: map[string]string{
+				".ahoy.yml":       mainConfig,
+				"sub/a.yml/b.yml": "",
+			},
+			want:     []string{"invalid_import .ahoy.yml commands.tools.imports"},
+			hasError: true,
+		},
+		{
 			name: "reserved names are allowed in an imported file",
 			files: map[string]string{
 				".ahoy.yml": mainConfig,
@@ -96,20 +126,58 @@ func TestValidationChecksImportedFiles(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			configFile := writeConfigs(t, tt.files)
 			report := RunConfigValidate(configFile)
-			var got []string
-			for _, issue := range report.ValidationResult.Issues {
-				file := issue.File
-				if file == configFile {
-					file = ".ahoy.yml"
-				}
-				got = append(got, issue.Type+" "+file+" "+issue.Field)
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("issues = %q, want %q", got, tt.want)
-			}
-			if report.ValidationResult.HasError != tt.hasError {
-				t.Errorf("HasError = %v, want %v", report.ValidationResult.HasError, tt.hasError)
-			}
+			checkIssues(t, report, tt.want, tt.hasError)
 		})
 	}
+}
+
+func TestValidationReportsInaccessibleImport(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows doesn't use Unix directory permissions.")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("Root can open any directory.")
+	}
+	configFile := writeConfigs(t, map[string]string{
+		".ahoy.yml":     "ahoyapi: v2\ncommands:\n  tools:\n    optional: true\n    imports: [private/a.yml, b.yml]\n",
+		"private/a.yml": "ahoyapi: v2\ncommands:\n  one:\n    cmd: pwd\n",
+		"b.yml":         "ahoyapi: v2\ncommands:\n  two:\n    cmd: pwd\n",
+	})
+	private := filepath.Join(filepath.Dir(configFile), "private")
+	if err := os.Chmod(private, 0); err != nil {
+		t.Fatal(err)
+	}
+	// Restore access so the test directory can be removed.
+	t.Cleanup(func() {
+		if err := os.Chmod(private, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+
+	checkIssues(t, RunConfigValidate(configFile), []string{"invalid_import .ahoy.yml commands.tools.imports"}, true)
+}
+
+func TestValidationFollowsSymlinksInImportPaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows resolves '..' before following links.")
+	}
+	configFile := writeConfigs(t, map[string]string{
+		"project/a.yml":        "ahoyapi: v2\ncommands:\n  one:\n    cmd: pwd\n",
+		"outside/a.yml":        "ahoyapi: v2\ncommands: [\n",
+		"outside/sub/.gitkeep": "",
+	})
+	root := filepath.Dir(configFile)
+	project := filepath.Join(root, "project")
+	if err := os.Symlink(filepath.Join(root, "outside", "sub"), filepath.Join(project, "link")); err != nil {
+		t.Fatal(err)
+	}
+	// Only an absolute path keeps its '..', so filepath.Join can't build this.
+	throughLink := project + "/link/../a.yml"
+	config := "ahoyapi: v2\ncommands:\n  tools:\n    imports: [a.yml, '" + throughLink + "']\n"
+	configFile = filepath.Join(project, ".ahoy.yml")
+	if err := os.WriteFile(configFile, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	checkIssues(t, RunConfigValidate(configFile), []string{"invalid_import .ahoy.yml commands.tools.imports"}, true)
 }
