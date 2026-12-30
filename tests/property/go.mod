@@ -1,10 +1,10 @@
 module github.com/ahoy-cli/ahoy/v3/tests/property
 
-go 1.26.1
+go 1.26.12
 
 require (
 	github.com/creack/pty v1.1.24
-	hegel.dev/go/hegel v0.10.4
+	hegel.dev/go/hegel v0.11.1
 )
 
 require (
