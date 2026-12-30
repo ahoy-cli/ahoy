@@ -18,6 +18,7 @@ const (
 	issueTypeMissingFile     = "missing_file"
 	issueTypeReservedName    = "reserved_name"
 	issueTypeUnsafeName      = "unsafe_name"
+	issueTypeIgnoredField    = "ignored_field"
 )
 
 // Validation issue severities, used as ValidationIssue.Severity.
@@ -34,4 +35,5 @@ const (
 	featureMultipleEnvFiles = "multiple_env_files"
 	featureSchemaValidation = "schema_validation"
 	featureOptionalEnvFiles = "optional_env_files"
+	featureCommandDir       = "command_dir"
 )

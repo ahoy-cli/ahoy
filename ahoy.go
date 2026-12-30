@@ -463,6 +463,16 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 
 				// Replace the entry point placeholders.
 				cmdEntrypoint = config.Entrypoint[:]
+				// With '{{cmd}}' first, the command is the executable and
+				// belongs to its 'dir' like any other command.
+				if cmdDir != "" && cmdEntrypoint[0] != "{{cmd}}" {
+					executable, err := entrypointExecutable(cmdEntrypoint[0], s.srcDir)
+					if err != nil {
+						s.logger(logLevelError, "Could not resolve the entrypoint '"+sanitiseLogValue(cmdEntrypoint[0])+"': "+sanitiseLogValue(err.Error()))
+						return err
+					}
+					cmdEntrypoint[0] = executable
+				}
 				for i := range cmdEntrypoint {
 					switch cmdEntrypoint[i] {
 					case "{{cmd}}":
@@ -479,8 +489,9 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				cmdEnvVars = append(cmdEnvVars, s.readEnvFiles(cmdEnv)...)
 
 				// Inject ahoy-specific environment variables so subprocesses can
-				// identify the running binary and the invoked command name.
-				ahoyEnvVars := []string{"AHOY_COMMAND_NAME=" + cmdName}
+				// identify the running binary, the invoked command name and the
+				// directory Ahoy was called from.
+				ahoyEnvVars := []string{"AHOY_COMMAND_NAME=" + cmdName, s.invocationDirVar()}
 				if s.ahoyExecutable != "" {
 					ahoyEnvVars = append(ahoyEnvVars, "AHOY_CMD="+s.ahoyExecutable)
 				}
@@ -498,11 +509,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				// cancellation or timeout semantics, so CommandContext with a
 				// background context would add ceremony without behaviour.
 				command := exec.Command(cmdItems[0], cmdItems[1:]...) //nolint:gosec,noctx // Running user-defined commands to completion is ahoy's core function.
-				command.Dir = s.srcDir
-				if cmdDir != "" {
-					// Keep the base consistent with imports, including imported commands.
-					command.Dir = expandPath(cmdDir, s.srcDir)
-				}
+				command.Dir = commandDir(cmdDir, s.srcDir)
 				command.Stdout = os.Stdout
 				command.Stdin = os.Stdin
 				command.Stderr = os.Stderr
@@ -525,6 +532,12 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				}
 				command.Env = mergedEnv
 				if err := runCommand(command); err != nil {
+					// A command that ran and failed reports its own error. One
+					// that never started has nothing else to explain it.
+					var exitErr *exec.ExitError
+					if !errors.As(err, &exitErr) {
+						s.logger(logLevelError, "Command '"+cmdName+"' could not be started in '"+sanitiseLogValue(command.Dir)+"': "+sanitiseLogValue(err.Error()))
+					}
 					fmt.Fprintln(os.Stderr)
 					return err
 				}

@@ -112,14 +112,15 @@ Every field is documented in the **[YAML Schema reference](https://ahoy-cli.gith
 ## Features
 
 - **Non-invasive** - wraps the commands and scripts you already use.
-- **Consistent** - commands always run relative to the `.ahoy.yml` file, but can be called from any subdirectory.
+- **Consistent** - commands run relative to the `.ahoy.yml` file, but can be called from any subdirectory.
+- **[Working directories](#per-command-working-directory)** - run a command somewhere else with `dir`, or follow the user with `AHOY_CWD`.
 - **Visual** - see all your commands in one place with helpful descriptions.
 - **Flexible** - each repo or workspace gets its own commands.
 - **Fully interactive** - shells like MySQL and interactive prompts still work.
 - **Command templates** - use regular bash syntax like `"$@"` or `$1`.
 - **[Imports](https://ahoy-cli.github.io/guides/importing/)** - split commands across multiple files, with "last in wins" for duplicates, and `optional: true` to skip missing files gracefully.
 - **[Aliases and descriptions](https://ahoy-cli.github.io/guides/writing-commands/)** - give commands short alternative names and longer multi-line help text.
-- **[Environment variables](https://ahoy-cli.github.io/guides/environment/)** - load one or more env files at both file and command level. Ahoy also injects `AHOY_COMMAND_NAME` and `AHOY_CMD` into every command.
+- **[Environment variables](https://ahoy-cli.github.io/guides/environment/)** - load one or more env files at both file and command level. Ahoy also injects `AHOY_COMMAND_NAME`, `AHOY_CMD` and `AHOY_CWD` into every command.
 - **[Shell completion](https://ahoy-cli.github.io/guides/shell-autocompletion/)** - commands and help are self-documenting. There's a dedicated Zsh plugin at [ahoy-cli/zsh-ahoy](https://github.com/ahoy-cli/zsh-ahoy).
 - **Custom entrypoints** - swap `bash` for PHP, Node.js, Python or anything else. This is also how plugins work.
 - **Config validation** - `ahoy config validate` checks your config and suggests fixes.
@@ -166,6 +167,35 @@ empty string preserves the default. A missing directory causes command
 execution to fail rather than fall back to the project root. The `dir` field
 does not change how imports or environment files are resolved. Older Ahoy
 versions without support for this field may silently ignore it.
+
+A relative `entrypoint` executable, such as `./scripts/run.sh`, is still found
+from the main configuration's directory. `dir` has no effect on a command that
+only has `imports`, so set it on the imported commands. `ahoy config validate`
+warns about this, and about directories that don't exist.
+
+### Using the directory Ahoy was called from
+
+Every command gets an `AHOY_CWD` variable with the path from the main
+configuration's directory to the directory Ahoy was called from. For example,
+it is `web/themes/custom` when called from there, and `.` when called from the
+project root. It always uses forward slashes, and `dir` doesn't change it.
+
+Use it to run a command wherever the user is, including in a container that
+mounts the project at the same layout:
+
+```yaml
+ahoyapi: v2
+commands:
+  here:
+    cmd: cd "$AHOY_CWD" && "$@"
+  npm:
+    cmd: docker compose exec -w "/app/$AHOY_CWD" cli npm "$@"
+```
+
+`AHOY_CWD` starts with `..` when Ahoy is called from outside the project with
+`-f`. On Windows it is an absolute path if the two directories are on
+different drives. When one Ahoy command calls another, the second one's
+`AHOY_CWD` is the directory the first one was running in.
 
 ## Documentation
 
