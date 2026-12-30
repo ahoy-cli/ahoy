@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,6 +39,7 @@ type Command struct {
 	Description string   `yaml:"description"`
 	Usage       string   `yaml:"usage"`
 	Cmd         string   `yaml:"cmd"`
+	Dir         string   `yaml:"dir"`
 	Env         EnvFiles `yaml:"env"`
 	Hide        bool     `yaml:"hide"`
 	Optional    bool     `yaml:"optional"`
@@ -351,6 +353,34 @@ func (s *appState) readEnvFiles(envFiles []EnvFile) []string {
 	return envVars
 }
 
+// mergeEnv adds the inherited KEY=VALUE entries to overrides, leaving out any
+// whose name overrides already sets. macOS getenv(3) returns the first match,
+// so overrides come first. Windows treats names that differ only in case as the
+// same variable, which ignoreCase allows for.
+func mergeEnv(overrides, inherited []string, ignoreCase bool) []string {
+	key := func(name string) string {
+		if ignoreCase {
+			return strings.ToUpper(name)
+		}
+		return name
+	}
+
+	overridden := make(map[string]bool, len(overrides))
+	for _, kv := range overrides {
+		if i := strings.Index(kv, "="); i > 0 {
+			overridden[key(kv[:i])] = true
+		}
+	}
+	merged := make([]string, len(overrides), len(overrides)+len(inherited))
+	copy(merged, overrides)
+	for _, kv := range inherited {
+		if i := strings.Index(kv, "="); i <= 0 || !overridden[key(kv[:i])] {
+			merged = append(merged, kv)
+		}
+	}
+	return merged
+}
+
 func (s *appState) getCommands(config Config) []*cobra.Command {
 	exportCmds := []*cobra.Command{}
 	// Env files are read when a command runs, not here, so listing or
@@ -433,6 +463,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 		if cmd.Cmd != "" {
 			// Capture variables for the closure.
 			cmdString := cmd.Cmd
+			cmdDir := cmd.Dir
 			cmdEnv := cmd.Env
 			cmdName := name
 
@@ -461,6 +492,16 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 
 				// Replace the entry point placeholders.
 				cmdEntrypoint = config.Entrypoint[:]
+				// With '{{cmd}}' first, the command is the executable and
+				// belongs to its 'dir' like any other command.
+				if cmdDir != "" && cmdEntrypoint[0] != "{{cmd}}" {
+					executable, err := entrypointExecutable(cmdEntrypoint[0], s.srcDir)
+					if err != nil {
+						s.logger(logLevelError, "Could not resolve the entrypoint '"+sanitiseLogValue(cmdEntrypoint[0])+"': "+sanitiseLogValue(err.Error()))
+						return err
+					}
+					cmdEntrypoint[0] = executable
+				}
 				for i := range cmdEntrypoint {
 					switch cmdEntrypoint[i] {
 					case "{{cmd}}":
@@ -477,8 +518,9 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				cmdEnvVars = append(cmdEnvVars, s.readEnvFiles(cmdEnv)...)
 
 				// Inject ahoy-specific environment variables so subprocesses can
-				// identify the running binary and the invoked command name.
-				ahoyEnvVars := []string{"AHOY_COMMAND_NAME=" + cmdName}
+				// identify the running binary, the invoked command name and the
+				// directory Ahoy was called from.
+				ahoyEnvVars := []string{"AHOY_COMMAND_NAME=" + cmdName, s.invocationDirVar()}
 				if s.ahoyExecutable != "" {
 					ahoyEnvVars = append(ahoyEnvVars, "AHOY_CMD="+s.ahoyExecutable)
 				}
@@ -496,29 +538,18 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 				// cancellation or timeout semantics, so CommandContext with a
 				// background context would add ceremony without behaviour.
 				command := exec.Command(cmdItems[0], cmdItems[1:]...) //nolint:gosec,noctx // Running user-defined commands to completion is ahoy's core function.
-				command.Dir = s.srcDir
+				command.Dir = commandDir(cmdDir, s.srcDir)
 				command.Stdout = os.Stdout
 				command.Stdin = os.Stdin
 				command.Stderr = os.Stderr
-				// Build the environment so cmdEnvVars always take precedence.
-				// macOS getenv(3) returns the first match, so we put cmdEnvVars
-				// first and append inherited entries only when their key is not
-				// already covered.
-				overridden := make(map[string]bool, len(cmdEnvVars))
-				for _, kv := range cmdEnvVars {
-					if i := strings.Index(kv, "="); i > 0 {
-						overridden[kv[:i]] = true
-					}
-				}
-				mergedEnv := make([]string, len(cmdEnvVars), len(cmdEnvVars)+len(command.Environ()))
-				copy(mergedEnv, cmdEnvVars)
-				for _, kv := range command.Environ() {
-					if i := strings.Index(kv, "="); i <= 0 || !overridden[kv[:i]] {
-						mergedEnv = append(mergedEnv, kv)
-					}
-				}
-				command.Env = mergedEnv
+				command.Env = mergeEnv(cmdEnvVars, command.Environ(), runtime.GOOS == "windows")
 				if err := runCommand(command); err != nil {
+					// A command that ran and failed reports its own error. One
+					// that never started has nothing else to explain it.
+					var exitErr *exec.ExitError
+					if !errors.As(err, &exitErr) {
+						s.logger(logLevelError, "Command '"+cmdName+"' could not be started in '"+sanitiseLogValue(command.Dir)+"': "+sanitiseLogValue(err.Error()))
+					}
 					fmt.Fprintln(os.Stderr)
 					return err
 				}

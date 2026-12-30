@@ -54,6 +54,12 @@ func command() hegel.Generator[map[string]any] {
 		if hegel.Draw(tc, hegel.Booleans()) {
 			cmd["env"] = hegel.Draw(tc, hegel.SampledFrom(configFiles))
 		}
+		if hegel.Draw(tc, hegel.Booleans()) {
+			cmd["dir"] = hegel.Draw(tc, hegel.OneOf(
+				hegel.SampledFrom([]string{".", "..", "~", "/", "a.yml", "missing", ""}),
+				hegel.Text().MaxSize(10),
+			))
+		}
 		return cmd
 	})
 }

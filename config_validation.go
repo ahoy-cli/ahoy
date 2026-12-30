@@ -34,6 +34,7 @@ var FeatureSupport = map[string]string{
 	featureMultipleEnvFiles: "v2.5.0",
 	featureSchemaValidation: "v2.6.0",
 	featureOptionalEnvFiles: "v3.0.1",
+	featureCommandDir:       "v3.2.0",
 }
 
 // GetAhoyVersion returns the current Ahoy version, or a simulated version for testing.
@@ -317,6 +318,68 @@ func validateCommand(cmdName string, cmd Command, configFile, currentVersion str
 
 	for _, envFile := range cmd.Env {
 		issues = append(issues, validateEnvFile(cmdName, envFile, configFile)...)
+	}
+
+	issues = append(issues, validateCommandDir(cmdName, cmd, configFile, currentVersion)...)
+
+	return issues
+}
+
+// validateCommandDir checks a command's 'dir': that this version supports it,
+// that it is on a command that runs something, and that it exists.
+func validateCommandDir(cmdName string, cmd Command, configFile, currentVersion string) []ValidationIssue {
+	if cmd.Dir == "" {
+		return nil
+	}
+
+	var issues []ValidationIssue
+	field := fmt.Sprintf("commands.%s.dir", cmdName)
+
+	if !VersionSupports(currentVersion, featureCommandDir) {
+		issues = append(issues, ValidationIssue{
+			Type:            issueTypeVersionMismatch,
+			Severity:        severityWarning,
+			Message:         fmt.Sprintf("Command '%s' uses 'dir', which requires Ahoy %s or later. Older versions ignore it and run the command in the config file's directory.", cmdName, FeatureSupport[featureCommandDir]),
+			File:            configFile,
+			Field:           field,
+			Feature:         featureCommandDir,
+			RequiredVersion: FeatureSupport[featureCommandDir],
+			CurrentVersion:  currentVersion,
+			Suggestion:      "Upgrade Ahoy, or use 'cd' in the command if it must work with older versions.",
+		})
+	}
+
+	if cmd.Cmd == "" {
+		return append(issues, ValidationIssue{
+			Type:       issueTypeIgnoredField,
+			Severity:   severityWarning,
+			Message:    fmt.Sprintf("Command '%s' sets 'dir' but has no 'cmd', so 'dir' is ignored. It doesn't apply to imported commands.", cmdName),
+			File:       configFile,
+			Field:      field,
+			Suggestion: "Set 'dir' on each imported command instead.",
+		})
+	}
+
+	info, err := os.Stat(expandPath(cmd.Dir, filepath.Dir(configFile)))
+	switch {
+	case err != nil:
+		issues = append(issues, ValidationIssue{
+			Type:       issueTypeMissingFile,
+			Severity:   severityWarning,
+			Message:    fmt.Sprintf("Directory '%s' for command '%s' can't be used, so the command will fail: %s", cmd.Dir, cmdName, err),
+			File:       configFile,
+			Field:      field,
+			Suggestion: fmt.Sprintf("Create the directory '%s' or correct 'dir'. Relative paths start from the main config file's directory.", cmd.Dir),
+		})
+	case !info.IsDir():
+		issues = append(issues, ValidationIssue{
+			Type:       issueTypeMissingFile,
+			Severity:   severityWarning,
+			Message:    fmt.Sprintf("'%s' for command '%s' is not a directory, so the command will fail.", cmd.Dir, cmdName),
+			File:       configFile,
+			Field:      field,
+			Suggestion: "Point 'dir' at a directory.",
+		})
 	}
 
 	return issues
