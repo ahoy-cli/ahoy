@@ -19,6 +19,7 @@ const (
 	issueTypeReservedName    = "reserved_name"
 	issueTypeUnsafeName      = "unsafe_name"
 	issueTypeIgnoredField    = "ignored_field"
+	issueTypeInvalidImport   = "invalid_import"
 )
 
 // Validation issue severities, used as ValidationIssue.Severity.

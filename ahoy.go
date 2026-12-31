@@ -197,6 +197,11 @@ func getConfig(file string) (Config, error) {
 	config := Config{}
 	yamlFile, err := os.ReadFile(file)
 	if err != nil {
+		// Only suggest creating a config when there isn't one. Any other
+		// error, such as a lack of permission, says what is wrong itself.
+		if !os.IsNotExist(err) {
+			return config, err
+		}
 		err = errors.New("an ahoy config file couldn't be found in your path. You can create an example one by using 'ahoy init'")
 		return config, err
 	}

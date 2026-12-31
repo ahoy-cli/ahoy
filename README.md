@@ -123,7 +123,7 @@ Every field is documented in the **[YAML Schema reference](https://ahoy-cli.gith
 - **[Environment variables](https://ahoy-cli.github.io/guides/environment/)** - load one or more env files at both file and command level. Ahoy also injects `AHOY_COMMAND_NAME`, `AHOY_CMD` and `AHOY_CWD` into every command.
 - **[Shell completion](https://ahoy-cli.github.io/guides/shell-autocompletion/)** - commands and help are self-documenting. There's a dedicated Zsh plugin at [ahoy-cli/zsh-ahoy](https://github.com/ahoy-cli/zsh-ahoy).
 - **Custom entrypoints** - swap `bash` for PHP, Node.js, Python or anything else. This is also how plugins work.
-- **Config validation** - `ahoy config validate` checks your config and suggests fixes.
+- **Config validation** - `ahoy config validate` checks your config and the files it imports, and suggests fixes.
 
 ## What's new in v3
 
@@ -171,8 +171,7 @@ versions without support for this field may silently ignore it.
 A relative `entrypoint` executable, such as `./scripts/run.sh`, is still found
 from the main configuration's directory. `dir` has no effect on a command that
 only has `imports`, so set it on the imported commands. `ahoy config validate`
-warns about this, and about directories that don't exist. It only checks the
-main configuration file, not the files it imports.
+warns about this, and about directories that don't exist.
 
 ### Using the directory Ahoy was called from
 

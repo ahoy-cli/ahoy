@@ -116,7 +116,7 @@ func (s *appState) dropReservedCommands(commands map[string]Command) map[string]
 	kept := make(map[string]Command, len(commands))
 	for _, name := range names {
 		cmd := commands[name]
-		if effectiveName, _, _ := strings.Cut(name, " "); reservedCommandNames[effectiveName] {
+		if isReservedCommandName(name) {
 			s.logger(logLevelWarn, "Command '"+sanitiseName(name)+"' is ignored because Ahoy has a built-in command with that name. Rename it in your .ahoy.yml.")
 			continue
 		}

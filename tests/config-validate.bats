@@ -173,3 +173,42 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$output" =~ "optional" ]]
 }
+
+@test "ahoy config validate checks the commands in imported files" {
+  mkdir -p .ahoy
+  cat > .ahoy.yml <<'YML'
+ahoyapi: v2
+commands:
+  tools:
+    imports: [./.ahoy/tools.ahoy.yml]
+YML
+  cat > .ahoy/tools.ahoy.yml <<'YML'
+ahoyapi: v2
+commands:
+  build:
+    dir: absent
+    env: absent.env
+    cmd: pwd
+YML
+
+  run "$ORIGINAL_DIR/ahoy" config validate
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Directory 'absent' for command 'build' can't be used"* ]]
+  [[ "$output" == *"Location: commands.build.dir in ./.ahoy/tools.ahoy.yml"* ]]
+  [[ "$output" == *"❌ absent.env (command-specific in ./.ahoy/tools.ahoy.yml) - missing"* ]]
+}
+
+@test "ahoy config validate exits 1 when an imported file can't be loaded" {
+  cat > .ahoy.yml <<'YML'
+ahoyapi: v2
+commands:
+  tools:
+    imports: [good.ahoy.yml, broken.ahoy.yml]
+YML
+  printf 'ahoyapi: v2\ncommands:\n  ok:\n    cmd: pwd\n' > good.ahoy.yml
+  printf 'ahoyapi: v2\ncommands: [\n' > broken.ahoy.yml
+
+  run "$ORIGINAL_DIR/ahoy" config validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Import file 'broken.ahoy.yml' for command 'tools' can't be loaded"* ]]
+}
