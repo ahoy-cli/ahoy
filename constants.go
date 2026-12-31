@@ -17,14 +17,15 @@ const configCommandName = "config"
 
 // Validation issue types, used as ValidationIssue.Type.
 const (
-	issueTypeVersionMismatch = "version_mismatch"
-	issueTypeMissingFile     = "missing_file"
-	issueTypeReservedName    = "reserved_name"
-	issueTypeUnsafeName      = "unsafe_name"
-	issueTypeIgnoredField    = "ignored_field"
-	issueTypeInvalidImport   = "invalid_import"
-	issueTypeInvalidCommand  = "invalid_command"
-	issueTypeNoCommands      = "no_commands"
+	issueTypeVersionMismatch  = "version_mismatch"
+	issueTypeMissingFile      = "missing_file"
+	issueTypeReservedName     = "reserved_name"
+	issueTypeUnsafeName       = "unsafe_name"
+	issueTypeIgnoredField     = "ignored_field"
+	issueTypeInvalidImport    = "invalid_import"
+	issueTypeInvalidCommand   = "invalid_command"
+	issueTypeNoCommands       = "no_commands"
+	issueTypeDuplicateCommand = "duplicate_command"
 )
 
 // Validation issue severities, used as ValidationIssue.Severity.
