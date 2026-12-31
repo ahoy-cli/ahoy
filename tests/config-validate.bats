@@ -56,10 +56,11 @@ commands:
     invalid_yaml: [unclosed array
 EOF
 
-  # Invalid YAML causes a fatal error during config loading before the validate command runs.
   run "$ORIGINAL_DIR/ahoy" config validate
   [ "$status" -eq 1 ]
-  [[ "$output" =~ "yaml:" ]] || [[ "$output" =~ "fatal" ]] || [[ "$output" =~ "Invalid" ]]
+  [[ "$output" == *"The configuration can't be loaded"*"yaml:"* ]]
+  [[ "$output" == *"Configuration has errors that need to be fixed"* ]]
+  [[ "$output" != *"looks great"* ]]
 }
 
 @test "ahoy config validate detects wrong API version" {
@@ -74,7 +75,9 @@ EOF
 
   run "$ORIGINAL_DIR/ahoy" config validate
   [ "$status" -eq 1 ]
-  [[ "$output" =~ "Invalid YAML" ]] || [[ "$output" =~ "YAML syntax errors" ]] || [[ "$output" =~ "Ahoy only supports API version" ]]
+  [[ "$output" == *"API Version: v1 ❌ (unsupported)"* ]]
+  [[ "$output" == *"Ahoy only supports API version"* ]]
+  [[ "$output" == *"Configuration has errors that need to be fixed"* ]]
 }
 
 @test "ahoy config validate checks environment files" {
@@ -211,4 +214,40 @@ YML
   run "$ORIGINAL_DIR/ahoy" config validate
   [ "$status" -eq 1 ]
   [[ "$output" == *"Import file 'broken.ahoy.yml' for command 'tools' can't be loaded"* ]]
+}
+
+@test "ahoy config validate prints its report for a config that stops Ahoy" {
+  cat > .ahoy.yml <<'EOF'
+ahoyapi: v2
+commands:
+  tools:
+    imports: [absent.ahoy.yml]
+  nothing:
+    usage: Has no cmd
+EOF
+
+  run "$ORIGINAL_DIR/ahoy" --help
+  [ "$status" -eq 1 ]
+
+  run "$ORIGINAL_DIR/ahoy" config validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Command 'nothing' has neither 'cmd' or 'imports' set, so Ahoy can't start."* ]]
+  [[ "$output" == *"Command 'tools' doesn't import any commands, so Ahoy can't start."* ]]
+  [[ "$output" == *"Configuration has errors that need to be fixed"* ]]
+}
+
+@test "ahoy config init can replace a config that stops Ahoy" {
+  printf 'ahoyapi: v2\ncommands: [\n' > .ahoy.yml
+
+  run "$ORIGINAL_DIR/ahoy" config init <<< "n"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Are you sure you wish to overwrite it"* ]]
+}
+
+@test "ahoy --help config still lists the config's commands" {
+  printf 'ahoyapi: v2\ncommands:\n  build:\n    cmd: pwd\n' > .ahoy.yml
+
+  run "$ORIGINAL_DIR/ahoy" --help config
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"build"* ]]
 }

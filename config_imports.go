@@ -26,8 +26,25 @@ type configSet struct {
 	// visited are the files read so far. Comparing files rather than paths
 	// also works when a path goes through a symbolic link.
 	visited []os.FileInfo
-	// issues are the imported files that exist but can't be loaded.
+	// issues are the imported files that exist but can't be loaded, and the
+	// problems that stop Ahoy from starting.
 	issues []ValidationIssue
+}
+
+// importWalk follows imports the way getCommands does.
+type importWalk struct {
+	set *configSet
+	// loading are the files being imported at this point in the walk, to
+	// skip circular imports.
+	loading map[string]bool
+	// configs are the imported files read so far, by path. A file that can't
+	// be loaded is nil.
+	configs map[string]*Config
+	// reported are the problems already added, because a file can be
+	// imported more than once.
+	reported map[string]bool
+	// unsafeNamesIgnored counts commands left out because of their names.
+	unsafeNamesIgnored int
 }
 
 // loadConfigSet reads the files a config imports. Like running a command, it
@@ -40,6 +57,7 @@ func loadConfigSet(config Config, mainFile string) configSet {
 		set.visited = append(set.visited, info)
 	}
 	set.add(configSource{config: config})
+	set.addStartupIssues()
 	return set
 }
 
@@ -134,4 +152,111 @@ func sortedCommandNames(config Config) []string {
 func isReservedCommandName(name string) bool {
 	effectiveName, _, _ := strings.Cut(name, " ")
 	return reservedCommandNames[effectiveName]
+}
+
+// addStartupIssues records every command that would stop Ahoy from starting.
+func (set *configSet) addStartupIssues() {
+	walk := importWalk{
+		set:      set,
+		loading:  map[string]bool{normalizePath(set.mainFile): true},
+		configs:  map[string]*Config{},
+		reported: map[string]bool{},
+	}
+	walk.countCommands(set.sources[0])
+}
+
+// countCommands returns how many commands a config adds, and records the
+// broken ones. A broken command is counted, so that the command importing it
+// isn't reported as well.
+func (walk *importWalk) countCommands(source configSource) int {
+	isMain := source.importPath == ""
+	count := 0
+	for _, name := range sortedCommandNames(source.config) {
+		if !isSafeCommandName(name) {
+			walk.unsafeNamesIgnored++
+			continue
+		}
+		if isMain && isReservedCommandName(name) {
+			continue
+		}
+		cmd := source.config.Commands[name]
+		if problem := commandProblem(cmd); problem != "" {
+			walk.report(source, ValidationIssue{
+				Type:       issueTypeInvalidCommand,
+				Message:    fmt.Sprintf("Command '%s' %s, so Ahoy can't start.", name, problem),
+				Field:      "commands." + name,
+				Suggestion: "Set either 'cmd' or a list of 'imports'.",
+			})
+			count++
+			continue
+		}
+		ignoredBefore := walk.unsafeNamesIgnored
+		if cmd.Imports == nil || walk.countImportedCommands(cmd.Imports) > 0 {
+			count++
+			continue
+		}
+		// Ahoy leaves out an optional command, and one whose imported
+		// commands were all ignored for their names.
+		onlyUnsafeNames := walk.unsafeNamesIgnored > ignoredBefore &&
+			len(missingImports(cmd.Imports, filepath.Dir(walk.set.mainFile))) == 0
+		if cmd.Optional || onlyUnsafeNames {
+			continue
+		}
+		walk.report(source, ValidationIssue{
+			Type:       issueTypeNoCommands,
+			Message:    fmt.Sprintf("Command '%s' doesn't import any commands, so Ahoy can't start.", name),
+			Field:      fmt.Sprintf("commands.%s.imports", name),
+			Suggestion: "Import at least one file that has commands, or add 'optional: true'.",
+		})
+		count++
+	}
+	return count
+}
+
+// countImportedCommands returns how many commands a list of imports adds.
+func (walk *importWalk) countImportedCommands(imports []string) int {
+	count := 0
+	for _, importPath := range imports {
+		if importPath == "" {
+			continue
+		}
+		fullPath := expandPath(importPath, filepath.Dir(walk.set.mainFile))
+		normalisedPath := normalizePath(fullPath)
+		if walk.loading[normalisedPath] {
+			continue
+		}
+		config := walk.load(fullPath)
+		if config == nil {
+			continue
+		}
+		walk.loading[normalisedPath] = true
+		count += walk.countCommands(configSource{config: *config, importPath: importPath})
+		delete(walk.loading, normalisedPath)
+	}
+	return count
+}
+
+// load reads an imported file once. It returns nil if the file can't be
+// loaded, which is reported when the set is loaded.
+func (walk *importWalk) load(fullPath string) *Config {
+	if config, ok := walk.configs[fullPath]; ok {
+		return config
+	}
+	walk.configs[fullPath] = nil
+	if config, err := getConfig(fullPath); err == nil {
+		walk.configs[fullPath] = &config
+	}
+	return walk.configs[fullPath]
+}
+
+// report records a problem in a config once.
+func (walk *importWalk) report(source configSource, issue ValidationIssue) {
+	issue.Severity = severityError
+	issue.File = walk.set.fileOf(source)
+	key := issue.File + "\n" + issue.Field
+	if walk.reported[key] {
+		return
+	}
+	walk.reported[key] = true
+	walk.set.issues = append(walk.set.issues, issue)
 }

@@ -86,8 +86,63 @@ func TestValidationChecksImportedFiles(t *testing.T) {
 			name: "circular import",
 			files: map[string]string{
 				".ahoy.yml": mainConfig,
+				"sub/a.yml": "ahoyapi: v2\ncommands:\n  back:\n    imports: [.ahoy.yml, sub/a.yml, sub/b.yml]\n",
+				"sub/b.yml": "ahoyapi: v2\ncommands:\n  build:\n    cmd: pwd\n",
+			},
+		},
+		{
+			name: "circular import with no other commands",
+			files: map[string]string{
+				".ahoy.yml": mainConfig,
 				"sub/a.yml": "ahoyapi: v2\ncommands:\n  back:\n    imports: [.ahoy.yml, sub/a.yml]\n",
 			},
+			want:     []string{"no_commands sub/a.yml commands.back.imports"},
+			hasError: true,
+		},
+		{
+			name:  "no import exists",
+			files: map[string]string{".ahoy.yml": mainConfig},
+			want: []string{
+				"missing_file .ahoy.yml commands.tools.imports",
+				"no_commands .ahoy.yml commands.tools.imports",
+			},
+			hasError: true,
+		},
+		{
+			name: "some imports exist",
+			files: map[string]string{
+				".ahoy.yml": "ahoyapi: v2\ncommands:\n  tools:\n    imports: [absent.yml, sub/a.yml]\n",
+				"sub/a.yml": "ahoyapi: v2\ncommands:\n  build:\n    cmd: pwd\n",
+			},
+			want: []string{"missing_file .ahoy.yml commands.tools.imports"},
+		},
+		{
+			name: "no optional import exists",
+			files: map[string]string{
+				".ahoy.yml": "ahoyapi: v2\ncommands:\n  tools:\n    optional: true\n    imports: [absent.yml]\n",
+			},
+			want: []string{"missing_file .ahoy.yml commands.tools.imports"},
+		},
+		{
+			name: "commands that are defined incorrectly",
+			files: map[string]string{
+				".ahoy.yml": "ahoyapi: v2\ncommands:\n  both:\n    cmd: pwd\n    imports: [sub/a.yml]\n  empty:\n    imports: []\n  tools:\n    imports: [sub/a.yml]\n  twice:\n    imports: [sub/a.yml]\n",
+				"sub/a.yml": "ahoyapi: v2\ncommands:\n  neither:\n    usage: Nothing to run\n",
+			},
+			want: []string{
+				"invalid_command .ahoy.yml commands.both",
+				"invalid_command .ahoy.yml commands.empty",
+				"invalid_command sub/a.yml commands.neither",
+			},
+			hasError: true,
+		},
+		{
+			name: "imported commands that are all ignored for their names",
+			files: map[string]string{
+				".ahoy.yml": mainConfig,
+				"sub/a.yml": "ahoyapi: v2\ncommands:\n  \"a\\eb\":\n    cmd: pwd\n",
+			},
+			want: []string{"unsafe_name sub/a.yml commands.a\\x1bb"},
 		},
 		{
 			name: "imported file that can't be loaded",
@@ -95,7 +150,10 @@ func TestValidationChecksImportedFiles(t *testing.T) {
 				".ahoy.yml": mainConfig,
 				"sub/a.yml": "ahoyapi: v2\ncommands: [\n",
 			},
-			want:     []string{"invalid_import .ahoy.yml commands.tools.imports"},
+			want: []string{
+				"invalid_import .ahoy.yml commands.tools.imports",
+				"no_commands .ahoy.yml commands.tools.imports",
+			},
 			hasError: true,
 		},
 		{
@@ -104,7 +162,10 @@ func TestValidationChecksImportedFiles(t *testing.T) {
 				".ahoy.yml":       mainConfig,
 				"sub/a.yml/b.yml": "",
 			},
-			want:     []string{"invalid_import .ahoy.yml commands.tools.imports"},
+			want: []string{
+				"invalid_import .ahoy.yml commands.tools.imports",
+				"no_commands .ahoy.yml commands.tools.imports",
+			},
 			hasError: true,
 		},
 		{

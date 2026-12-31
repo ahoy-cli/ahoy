@@ -266,10 +266,10 @@ func (s *appState) processImport(include string, commands map[string]*cobra.Comm
 
 // missingImports returns the import paths that don't exist, as written in the
 // config.
-func (s *appState) missingImports(imports []string) []string {
+func missingImports(imports []string, baseDir string) []string {
 	var missing []string
 	for _, importPath := range imports {
-		if !fileExists(expandPath(importPath, s.srcDir)) {
+		if !fileExists(expandPath(importPath, baseDir)) {
 			missing = append(missing, importPath)
 		}
 	}
@@ -386,6 +386,23 @@ func mergeEnv(overrides, inherited []string, ignoreCase bool) []string {
 	return merged
 }
 
+// commandProblem describes why a command's definition stops Ahoy from
+// starting. It returns nothing for a command that is defined correctly.
+func commandProblem(cmd Command) string {
+	switch {
+	case cmd.Cmd == "" && cmd.Imports == nil:
+		return "has neither 'cmd' or 'imports' set"
+	case cmd.Cmd != "" && cmd.Imports != nil:
+		return "has both 'cmd' and 'imports' set, but only one is allowed"
+	case cmd.Imports != nil && len(cmd.Imports) == 0:
+		return "has 'imports' set, but it is empty"
+	}
+	return ""
+}
+
+// getCommands builds a config's commands, and stops Ahoy if one is broken.
+// configSet.addStartupIssues reports the same problems for 'ahoy config
+// validate', so keep the two in step.
 func (s *appState) getCommands(config Config) []*cobra.Command {
 	exportCmds := []*cobra.Command{}
 	// Env files are read when a command runs, not here, so listing or
@@ -418,21 +435,8 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 			aliases = append(aliases, alias)
 		}
 
-		// Check that a command has 'cmd' OR 'imports' set.
-		if cmd.Cmd == "" && cmd.Imports == nil {
-			configErrors = append(configErrors, "Command ["+name+"] has neither 'cmd' or 'imports' set. Check your yaml file.")
-			continue
-		}
-
-		// Check if a command has 'cmd' AND 'imports' set.
-		if cmd.Cmd != "" && cmd.Imports != nil {
-			configErrors = append(configErrors, "Command ["+name+"] has both 'cmd' and 'imports' set, but only one is allowed. Check your yaml file.")
-			continue
-		}
-
-		// Check that a command with 'imports' set has at least one entry.
-		if cmd.Imports != nil && len(cmd.Imports) == 0 {
-			configErrors = append(configErrors, "Command ["+name+"] has 'imports' set, but it is empty. Check your yaml file.")
+		if problem := commandProblem(cmd); problem != "" {
+			configErrors = append(configErrors, "Command ["+name+"] "+problem+". Check your yaml file.")
 			continue
 		}
 
@@ -565,7 +569,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 		if cmd.Imports != nil {
 			ignoredBefore := s.unsafeNamesIgnored
 			subCommands := s.getSubCommands(cmd.Imports)
-			missingFiles := s.missingImports(cmd.Imports)
+			missingFiles := missingImports(cmd.Imports, s.srcDir)
 			if len(subCommands) == 0 && len(missingFiles) == 0 && s.unsafeNamesIgnored > ignoredBefore {
 				// Every imported command was ignored for its name. Leave
 				// this group out rather than stopping, so the rest of the
@@ -624,7 +628,7 @@ func (s *appState) getCommands(config Config) []*cobra.Command {
 func (s *appState) addDefaultCommands(commands []*cobra.Command) []*cobra.Command {
 	// 'ahoy config' command group with 'validate' and 'init' subcommands.
 	configCmd := &cobra.Command{
-		Use:   "config",
+		Use:   configCommandName,
 		Short: "Manage Ahoy configuration.",
 	}
 	configCmd.SetHelpFunc(commandHelpFunc)
@@ -775,6 +779,35 @@ func (s *appState) beforeCommand(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// addConfigCommands adds the commands from the config file, and Ahoy's own, to
+// the root command. It stops Ahoy if the config is broken.
+func (s *appState) addConfigCommands(rootCmd *cobra.Command) {
+	s.srcDir = filepath.Dir(s.srcFile)
+	s.importVisited[normalizePath(s.srcFile)] = true
+	config, err := getConfig(s.srcFile)
+	if err != nil {
+		s.logger(logLevelFatal, err.Error())
+	}
+	config.Commands = s.dropReservedCommands(config.Commands)
+	commands := s.getCommands(config)
+	commands = s.addDefaultCommands(commands)
+	rootCmd.AddCommand(commands...)
+	if config.Usage != "" {
+		rootCmd.Short = sanitiseDisplayText(config.Usage)
+	}
+}
+
+// isConfigCommand reports whether the arguments run 'ahoy config' or one of its
+// subcommands. The name is reserved, so it is never the config's own command.
+// Help, completion and flag errors are left out because they can list the
+// config's commands.
+func (s *appState) isConfigCommand() bool {
+	if s.helpFlagSet || s.bashCompletionFlagSet || s.invalidFlagError != "" {
+		return false
+	}
+	return len(s.commandArgs) > 0 && s.commandArgs[0] == configCommandName
+}
+
 func (s *appState) setupApp(localArgs []string) *cobra.Command {
 	s.initFlags(localArgs)
 
@@ -847,20 +880,12 @@ func (s *appState) setupApp(localArgs []string) *cobra.Command {
 		return rootCmd
 	} else if err != nil {
 		s.logger(logLevelFatal, err.Error())
+	} else if s.isConfigCommand() {
+		// 'ahoy config' has to work on a broken config, which would stop
+		// Ahoy while it built the config's own commands.
+		rootCmd.AddCommand(s.addDefaultCommands(nil)...)
 	} else {
-		s.srcDir = filepath.Dir(s.srcFile)
-		s.importVisited[normalizePath(s.srcFile)] = true
-		config, err := getConfig(s.srcFile)
-		if err != nil {
-			s.logger(logLevelFatal, err.Error())
-		}
-		config.Commands = s.dropReservedCommands(config.Commands)
-		commands := s.getCommands(config)
-		commands = s.addDefaultCommands(commands)
-		rootCmd.AddCommand(commands...)
-		if config.Usage != "" {
-			rootCmd.Short = sanitiseDisplayText(config.Usage)
-		}
+		s.addConfigCommands(rootCmd)
 	}
 
 	// Set up custom help template.

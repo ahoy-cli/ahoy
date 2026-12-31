@@ -12,6 +12,9 @@ const (
 	logLevelFatal = "fatal"
 )
 
+// configCommandName is the name of the built-in 'ahoy config' command.
+const configCommandName = "config"
+
 // Validation issue types, used as ValidationIssue.Type.
 const (
 	issueTypeVersionMismatch = "version_mismatch"
@@ -20,6 +23,8 @@ const (
 	issueTypeUnsafeName      = "unsafe_name"
 	issueTypeIgnoredField    = "ignored_field"
 	issueTypeInvalidImport   = "invalid_import"
+	issueTypeInvalidCommand  = "invalid_command"
+	issueTypeNoCommands      = "no_commands"
 )
 
 // Validation issue severities, used as ValidationIssue.Severity.

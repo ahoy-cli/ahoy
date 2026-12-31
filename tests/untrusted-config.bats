@@ -60,9 +60,10 @@ commands:
   config:
     cmd: touch "$BATS_TEST_TMPDIR/ran"
 EOF
+  run ./ahoy -f "$config" --help
+  [[ "$output" == *"Command 'config' is ignored because Ahoy has a built-in command with that name"* ]]
   run ./ahoy -f "$config" config validate
   [ ! -e "$BATS_TEST_TMPDIR/ran" ]
-  [[ "$output" == *"Command 'config' is ignored because Ahoy has a built-in command with that name"* ]]
   [[ "$output" == *"Ahoy Configuration Validator"* ]]
   [[ "$output" == *"clashes with Ahoy's built-in 'config' command"* ]]
 }
