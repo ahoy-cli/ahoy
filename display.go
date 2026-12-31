@@ -28,7 +28,7 @@ import (
 // own command has worked since v2.
 var reservedCommandNames = map[string]bool{
 	"help":                          true,
-	"config":                        true,
+	configCommandName:               true,
 	"completion":                    true,
 	cobra.ShellCompRequestCmd:       true,
 	cobra.ShellCompNoDescRequestCmd: true,

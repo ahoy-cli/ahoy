@@ -40,8 +40,8 @@ func TestRunConfigValidate_InvalidYAML(t *testing.T) {
 		t.Error("Expected at least one recommendation for invalid YAML.")
 		return
 	}
-	if !strings.HasPrefix(result.Recommendations[0], "Fix YAML syntax error:") {
-		t.Errorf("Expected recommendation to start with 'Fix YAML syntax error:', got: %q", result.Recommendations[0])
+	if !strings.HasPrefix(result.Recommendations[0], "Fix the configuration file:") {
+		t.Errorf("Expected recommendation to start with 'Fix the configuration file:', got: %q", result.Recommendations[0])
 	}
 	if result.ParseError == "" {
 		t.Error("Expected ParseError to be populated for invalid YAML.")

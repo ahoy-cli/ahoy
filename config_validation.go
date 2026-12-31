@@ -536,22 +536,24 @@ func RunConfigValidate(configFile string) ConfigReport {
 		Recommendations: []string{},
 	}
 
-	result.ConfigExists = fileExists(configFile)
+	// A config that exists but can't be read is reported with the reason.
+	_, err := os.Stat(configFile)
+	result.ConfigExists = !os.IsNotExist(err)
 	if !result.ConfigExists {
 		result.Recommendations = append(result.Recommendations, "Create a .ahoy.yml file using 'ahoy config init'")
 		return result
 	}
 
 	config, err := getConfig(configFile)
+	result.APIVersion = config.AhoyAPI
 	if err != nil {
 		result.ConfigValid = false
 		result.ParseError = err.Error()
-		result.Recommendations = append(result.Recommendations, "Fix YAML syntax error: "+err.Error())
+		result.Recommendations = append(result.Recommendations, "Fix the configuration file: "+err.Error())
 		return result
 	}
 
 	result.ConfigValid = true
-	result.APIVersion = config.AhoyAPI
 
 	set := loadConfigSet(config, configFile)
 	result.ValidationResult = validateConfigSet(set)
@@ -708,23 +710,22 @@ func PrintConfigReport(result ConfigReport) {
 		return
 	}
 
-	fmt.Fprintf(out, "📋 API Version: %s ", result.APIVersion)
-	if result.APIVersion == "v2" {
-		fmt.Fprintln(out, "✅ (supported)")
-	} else {
-		fmt.Fprintln(out, "❌ (unsupported)")
+	// The version is unknown when the file can't be read.
+	switch result.APIVersion {
+	case "":
+	case "v2":
+		fmt.Fprintln(out, "📋 API Version: v2 ✅ (supported)")
+	default:
+		fmt.Fprintf(out, "📋 API Version: %s ❌ (unsupported)\n", result.APIVersion)
 	}
 
 	fmt.Fprintf(out, "🔧 Ahoy Version: %s\n", result.AhoyVersion)
 
-	fmt.Fprint(out, "✅ Syntax: ")
 	if result.ConfigValid {
-		fmt.Fprintln(out, "Valid YAML")
+		fmt.Fprintln(out, "✅ Syntax: Valid YAML")
 	} else {
-		fmt.Fprintln(out, "❌ Invalid YAML")
-		if result.ParseError != "" {
-			fmt.Fprintf(out, "   %s\n", result.ParseError)
-		}
+		fmt.Fprintln(out, "❌ The configuration can't be loaded:")
+		fmt.Fprintf(out, "   %s\n", result.ParseError)
 	}
 
 	fmt.Fprintln(out)
@@ -755,7 +756,7 @@ func PrintConfigReport(result ConfigReport) {
 			}
 			fmt.Fprintln(out)
 		}
-	} else {
+	} else if result.ConfigValid {
 		fmt.Fprintln(out, "✅ No validation issues found")
 		fmt.Fprintln(out)
 	}
@@ -807,7 +808,7 @@ func PrintConfigReport(result ConfigReport) {
 		fmt.Fprintln(out)
 	}
 
-	if result.ValidationResult.HasError {
+	if !result.ConfigValid || result.ValidationResult.HasError {
 		fmt.Fprintln(out, "❌ Configuration has errors that need to be fixed")
 	} else if len(result.ValidationResult.Issues) > 0 {
 		fmt.Fprintln(out, "⚠️  Configuration has warnings but should work")

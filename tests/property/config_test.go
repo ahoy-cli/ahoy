@@ -1,6 +1,7 @@
 package property
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -120,6 +121,37 @@ func TestGeneratedConfigsAreHandled(t *testing.T) {
 				ht.Fatal(err)
 			}
 			checkHandled(ht, args, res)
+		}
+	}, options(t)...)
+}
+
+// A config that stops ahoy from starting never passes validation. It is one
+// that 'ahoy --help' can't list, because ahoy exits while building commands.
+func TestValidationFailsWhenAhoyCannotStart(t *testing.T) {
+	hegel.Test(t, func(ht *hegel.T) {
+		dir := ht.TempDir()
+		writeFile(ht, dir, ".ahoy.yml", hegel.Draw(ht, config()))
+		writeFile(ht, dir, "a.yml", hegel.Draw(ht, config()))
+		writeFile(ht, dir, "b.yml", hegel.Draw(ht, config()))
+
+		start, err := runAhoy(dir, "--help")
+		if err != nil {
+			ht.Fatal(err)
+		}
+		validate, err := runAhoy(dir, "config", "validate")
+		if err != nil {
+			ht.Fatal(err)
+		}
+		if !bytes.Contains(validate.stdout, []byte("Ahoy Configuration Validator")) {
+			ht.Fatalf("validate printed no report, stderr: %q", validate.stderr)
+		}
+		stopped := start.exitCode != 0
+		if stopped && validate.exitCode == 0 {
+			ht.Fatalf("validate passed a config that stops ahoy: %q\nreport:\n%s", start.stderr, validate.stdout)
+		}
+		claimsStopped := bytes.Contains(validate.stdout, []byte("so Ahoy can't start"))
+		if claimsStopped && !stopped {
+			ht.Fatalf("validate says ahoy can't start, but it did\nreport:\n%s", validate.stdout)
 		}
 	}, options(t)...)
 }
