@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -155,6 +156,22 @@ func TestValidationReportsInaccessibleImport(t *testing.T) {
 	})
 
 	checkIssues(t, RunConfigValidate(configFile), []string{"invalid_import .ahoy.yml commands.tools.imports"}, true)
+}
+
+func TestGetConfigReportsWhyAFileCannotBeRead(t *testing.T) {
+	dir := t.TempDir()
+	const notFound = "couldn't be found"
+
+	_, err := getConfig(filepath.Join(dir, "absent.yml"))
+	if err == nil || !strings.Contains(err.Error(), notFound) {
+		t.Errorf("missing file: error = %v, want it to contain %q", err, notFound)
+	}
+
+	// Reading a directory fails on every platform.
+	_, err = getConfig(dir)
+	if err == nil || strings.Contains(err.Error(), notFound) {
+		t.Errorf("directory: error = %v, want the read error", err)
+	}
 }
 
 func TestValidationFollowsSymlinksInImportPaths(t *testing.T) {

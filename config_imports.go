@@ -72,7 +72,7 @@ func (set *configSet) add(source configSource) {
 
 			config, err := getConfig(fullPath)
 			if err != nil {
-				set.addInvalidImport(source, name, importPath, err, "Fix the imported file.")
+				set.addInvalidImport(source, name, importPath, err, "Check the imported file.")
 				continue
 			}
 			set.add(configSource{config: config, importPath: importPath})
