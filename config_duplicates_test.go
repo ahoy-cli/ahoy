@@ -72,6 +72,19 @@ func TestDuplicateCommandNames(t *testing.T) {
 			want:   []string{"b"},
 		},
 		{
+			name:   "merge keys in a one-line block",
+			config: "x-a: &a {a: {cmd: one}}\nx-b: &b {b: {cmd: one}}\ncommands: {<<: *a, <<: *b, a: {cmd: two}, b: {cmd: two}}\n",
+		},
+		{
+			name:   "names that look like a merge key",
+			config: "commands:\n  build<<: {cmd: one}\n  build«: {cmd: two}\n  build <<: {cmd: three}\n",
+		},
+		{
+			name:   "duplicates of names that look like a merge key",
+			config: "commands:\n  «: {cmd: one}\n  «: {cmd: two}\n  a<<: {cmd: one}\n  a<<: {cmd: two}\n  b <<: {cmd: one}\n  b <<: {cmd: two}\n",
+			want:   []string{"a<<", "b <<", "«"},
+		},
+		{
 			name:   "duplicate key inside a command",
 			config: "commands:\n  a:\n    cmd: one\n    cmd: two\n",
 		},

@@ -10,11 +10,13 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-// mergeKeyPattern matches a YAML merge key, such as '<<: *defaults'.
-var mergeKeyPattern = regexp.MustCompile(`<<(\s*:)`)
+// mergeKeyPattern matches a YAML merge key, such as '<<: *defaults', but not a
+// longer name that ends in '<<'.
+var mergeKeyPattern = regexp.MustCompile(`(?m)((?:^|[{,])[ \t]*)<<(\s*:)`)
 
 // renamedMergeKey stands in for '<<' to turn a merge key into an ordinary one.
-const renamedMergeKey = "«"
+// It is a private-use character, so it won't clash with a real name.
+const renamedMergeKey = "\uE000"
 
 // definedName is a command name as written in a config. Every definition gets
 // its own pointer, so a map with these keys keeps the duplicates that yaml.v2
@@ -74,7 +76,7 @@ func duplicateCommandNames(configFile string) ([]string, error) {
 	var config struct {
 		Commands definitionCounts
 	}
-	data = mergeKeyPattern.ReplaceAll(data, []byte(renamedMergeKey+"$1"))
+	data = mergeKeyPattern.ReplaceAll(data, []byte("${1}"+renamedMergeKey+"${2}"))
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		return nil, err
 	}
