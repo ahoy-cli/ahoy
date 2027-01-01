@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -460,5 +462,32 @@ func TestConfigReport_Fields(t *testing.T) {
 	}
 	if result.AhoyVersion != "v2.3.0" {
 		t.Error("AhoyVersion field not working")
+	}
+}
+
+func TestRunConfigValidateReportsDuplicateCommands(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, ".ahoy.yml")
+	content := "ahoyapi: v2\ncommands:\n  build:\n    cmd: echo first\n  build:\n    cmd: echo second\n"
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	report := RunConfigValidate(file)
+	if !report.ValidationResult.HasError {
+		t.Fatal("a duplicate command name should be a validation error")
+	}
+
+	found := false
+	for _, issue := range report.ValidationResult.Issues {
+		if issue.Type == issueTypeDuplicateCommand {
+			found = true
+			if !strings.Contains(issue.Message, "build") {
+				t.Errorf("issue does not name the duplicated command: %q", issue.Message)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no %s issue among %d issues", issueTypeDuplicateCommand, len(report.ValidationResult.Issues))
 	}
 }

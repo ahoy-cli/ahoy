@@ -556,6 +556,7 @@ func RunConfigValidate(configFile string) ConfigReport {
 	result.ConfigValid = true
 
 	set := loadConfigSet(config, configFile)
+	set.addDuplicateCommands()
 	result.ValidationResult = validateConfigSet(set)
 	for _, source := range set.sources {
 		for _, envFile := range checkEnvironmentFiles(source.config, configFile) {
