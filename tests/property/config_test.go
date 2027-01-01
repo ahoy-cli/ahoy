@@ -156,6 +156,42 @@ func TestValidationFailsWhenAhoyCannotStart(t *testing.T) {
 	}, options(t)...)
 }
 
+// 'ahoy config validate' reports a duplicate command exactly when a file
+// defines the same name twice, whether the file is the main config or an import.
+func TestValidationReportsDuplicateCommands(t *testing.T) {
+	names := []string{"build", "test", "123", "0123", "yes", "true", "null-ish", "1.0", "1.00"}
+	hegel.Test(t, func(ht *hegel.T) {
+		dir := ht.TempDir()
+		drawn := hegel.Draw(ht, hegel.Lists(hegel.SampledFrom(names)).MinSize(1).MaxSize(5))
+		commands := "ahoyapi: v2\ncommands:\n"
+		seen := map[string]bool{}
+		duplicated := false
+		for _, name := range drawn {
+			duplicated = duplicated || seen[name]
+			seen[name] = true
+			if hegel.Draw(ht, hegel.Booleans()) {
+				name = `"` + name + `"`
+			}
+			commands += "  " + name + ":\n    cmd: echo hi\n"
+		}
+
+		if hegel.Draw(ht, hegel.Booleans()) {
+			writeFile(ht, dir, "a.yml", commands)
+			commands = "ahoyapi: v2\ncommands:\n  tools:\n    imports: [a.yml]\n"
+		}
+		writeFile(ht, dir, ".ahoy.yml", commands)
+
+		res, err := runAhoy(dir, "config", "validate")
+		if err != nil {
+			ht.Fatal(err)
+		}
+		reported := bytes.Contains(res.stdout, []byte("is defined more than once"))
+		if reported != duplicated || (res.exitCode != 0) != duplicated {
+			ht.Fatalf("names %q: duplicated = %v, reported = %v, exit code %d\nreport:\n%s", drawn, duplicated, reported, res.exitCode, res.stdout)
+		}
+	}, options(t)...)
+}
+
 // Arbitrary text in .ahoy.yml never crashes ahoy.
 func TestArbitraryConfigTextIsHandled(t *testing.T) {
 	hegel.Test(t, func(ht *hegel.T) {

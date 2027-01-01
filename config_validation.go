@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v2"
 )
 
 // ValidationIssue represents a configuration validation problem.
@@ -558,15 +556,8 @@ func RunConfigValidate(configFile string) ConfigReport {
 	result.ConfigValid = true
 
 	set := loadConfigSet(config, configFile)
+	set.addDuplicateCommands()
 	result.ValidationResult = validateConfigSet(set)
-	// Duplicate keys are reported for the file named on the command line only:
-	// across files "last in wins" is the documented behaviour of imports, so a
-	// name defined in the main file and in an import is not a duplicate.
-	duplicates := duplicateCommandNames(configFile)
-	if len(duplicates) > 0 {
-		result.ValidationResult.Issues = append(duplicates, result.ValidationResult.Issues...)
-		result.ValidationResult.HasError = true
-	}
 	for _, source := range set.sources {
 		for _, envFile := range checkEnvironmentFiles(source.config, configFile) {
 			envFile.ImportedFrom = source.importPath
@@ -825,63 +816,4 @@ func PrintConfigReport(result ConfigReport) {
 	} else {
 		fmt.Fprintln(out, "✅ Configuration looks great!")
 	}
-}
-
-// duplicateCommandNames reports command names defined more than once in the
-// commands mapping. yaml.v2 decodes a duplicate key without a word and keeps the
-// last value, so the earlier definition disappears silently; YAML forbids the
-// duplicate in the first place, which is why this is an error rather than a
-// warning. The check reads the file again instead of the decoded Config, because
-// by then the duplicate is already gone.
-func duplicateCommandNames(configFile string) []ValidationIssue {
-	data, err := os.ReadFile(configFile)
-	if err != nil {
-		return nil // a missing or unreadable file is reported by the caller
-	}
-
-	var root yaml.MapSlice
-	if err := yaml.Unmarshal(data, &root); err != nil {
-		return nil // a syntax error is reported by the caller
-	}
-
-	var commands yaml.MapSlice
-	for _, item := range root {
-		key, ok := item.Key.(string)
-		if !ok || key != "commands" {
-			continue
-		}
-		encoded, err := yaml.Marshal(item.Value)
-		if err != nil {
-			return nil
-		}
-		if err := yaml.Unmarshal(encoded, &commands); err != nil {
-			return nil
-		}
-		break
-	}
-
-	seen := make(map[string]int, len(commands))
-	reported := make(map[string]bool, len(commands))
-	issues := make([]ValidationIssue, 0)
-	for _, item := range commands {
-		name, ok := item.Key.(string)
-		if !ok {
-			continue
-		}
-		seen[name]++
-		if seen[name] < 2 || reported[name] {
-			continue
-		}
-		reported[name] = true
-		issues = append(issues, ValidationIssue{
-			Type:       issueTypeDuplicateCommand,
-			Severity:   severityError,
-			Message:    fmt.Sprintf("Command '%s' is defined more than once; only the last definition is used and the others are lost.", name),
-			File:       configFile,
-			Field:      "commands." + name,
-			Suggestion: "Remove the duplicate definition or give each command a distinct name.",
-		})
-	}
-
-	return issues
 }

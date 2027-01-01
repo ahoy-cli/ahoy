@@ -251,3 +251,27 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"build"* ]]
 }
+
+@test "ahoy config validate exits 1 when a file defines a command twice" {
+  cat > .ahoy.yml <<'YML'
+ahoyapi: v2
+commands:
+  build:
+    cmd: echo first
+  build:
+    cmd: echo second
+  tools:
+    imports: [tools.ahoy.yml]
+YML
+  printf 'ahoyapi: v2\ncommands:\n  123:\n    cmd: pwd\n  123:\n    cmd: ls\n' > tools.ahoy.yml
+
+  run "$ORIGINAL_DIR/ahoy" build
+  [ "$status" -eq 0 ]
+  [ "$output" = "second" ]
+
+  run "$ORIGINAL_DIR/ahoy" config validate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Command 'build' is defined more than once"* ]]
+  [[ "$output" == *"Command '123' is defined more than once"* ]]
+  [[ "$output" == *"Location: commands.123 in tools.ahoy.yml"* ]]
+}
