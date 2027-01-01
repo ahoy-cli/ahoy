@@ -36,6 +36,15 @@ func TestDuplicateCommandNames(t *testing.T) {
 			want:   []string{"123", "yes"},
 		},
 		{
+			name:   "quoted null and tilde",
+			config: "commands:\n  \"null\": {cmd: one}\n  \"null\": {cmd: two}\n  \"~\": {cmd: one}\n  \"~\": {cmd: two}\n",
+			want:   []string{"null", "~"},
+		},
+		{
+			name:   "null names, which can't be run",
+			config: "commands:\n  null: {cmd: one}\n  null: {cmd: two}\n",
+		},
+		{
 			name:   "quoted and unquoted forms of a name",
 			config: "commands:\n  123: {cmd: one}\n  \"123\": {cmd: two}\n",
 			want:   []string{"123"},

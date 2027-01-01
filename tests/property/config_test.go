@@ -159,7 +159,7 @@ func TestValidationFailsWhenAhoyCannotStart(t *testing.T) {
 // 'ahoy config validate' reports a duplicate command exactly when a file
 // defines the same name twice, whether the file is the main config or an import.
 func TestValidationReportsDuplicateCommands(t *testing.T) {
-	names := []string{"build", "test", "123", "0123", "yes", "true", "null-ish", "1.0", "1.00"}
+	names := []string{"build", "test", "123", "0123", "yes", "true", `"null"`, `"~"`, "1.0", "1.00"}
 	hegel.Test(t, func(ht *hegel.T) {
 		dir := ht.TempDir()
 		drawn := hegel.Draw(ht, hegel.Lists(hegel.SampledFrom(names)).MinSize(1).MaxSize(5))
@@ -169,7 +169,8 @@ func TestValidationReportsDuplicateCommands(t *testing.T) {
 		for _, name := range drawn {
 			duplicated = duplicated || seen[name]
 			seen[name] = true
-			if hegel.Draw(ht, hegel.Booleans()) {
+			// Unquoted, null and ~ aren't names, so those are always quoted.
+			if name[0] != '"' && hegel.Draw(ht, hegel.Booleans()) {
 				name = `"` + name + `"`
 			}
 			commands += "  " + name + ":\n    cmd: echo hi\n"

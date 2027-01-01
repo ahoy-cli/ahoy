@@ -18,20 +18,6 @@ var mergeKeyPattern = regexp.MustCompile(`(?m)((?:^|[{,])[ \t]*)<<(\s*:)`)
 // It is a private-use character, so it won't clash with a real name.
 const renamedMergeKey = "\uE000"
 
-// definedName is a command name as written in a config. Every definition gets
-// its own pointer, so a map with these keys keeps the duplicates that yaml.v2
-// drops from a map with string keys.
-type definedName struct {
-	name *string
-}
-
-// UnmarshalYAML reads the name as a string, as Config does, so that names such
-// as 123 and yes keep their text.
-func (d *definedName) UnmarshalYAML(unmarshal func(any) error) error {
-	d.name = new(string)
-	return unmarshal(d.name)
-}
-
 // ignoredValue accepts any YAML value and discards it.
 type ignoredValue struct{}
 
@@ -46,16 +32,20 @@ type definitionCounts map[string]int
 // UnmarshalYAML counts the names in a 'commands' block. It adds to the counts
 // so far, because Ahoy combines the blocks of a config that has several.
 func (counts *definitionCounts) UnmarshalYAML(unmarshal func(any) error) error {
-	var definitions map[definedName]ignoredValue
+	// Every key gets its own pointer, so this map keeps the duplicates that
+	// yaml.v2 drops from a map with string keys. Reading keys as strings, as
+	// Config does, also keeps the text of names such as 123 and yes.
+	var definitions map[*string]ignoredValue
 	if err := unmarshal(&definitions); err != nil {
 		return err
 	}
 	if *counts == nil {
 		*counts = definitionCounts{}
 	}
-	for definition := range definitions {
-		if definition.name != nil && *definition.name != renamedMergeKey {
-			(*counts)[*definition.name]++
+	for name := range definitions {
+		// A null key gives a command with no name, which can't be run.
+		if name != nil && *name != renamedMergeKey {
+			(*counts)[*name]++
 		}
 	}
 	return nil
